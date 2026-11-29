@@ -83,7 +83,7 @@ public class EvacuationGoalZone : MonoBehaviour
             return;
         }
 
-        if (playerHud.IsGameOver || playerHud.IsVictory)
+        if (playerHud.IsGameOver || playerHud.IsVictory || playerHud.IsIntroActive)
         {
             return;
         }
@@ -96,7 +96,7 @@ public class EvacuationGoalZone : MonoBehaviour
 
     private void OnTriggerEnter(Collider other)
     {
-        if (!Application.isPlaying || playerHud == null || playerHud.IsGameOver || playerHud.IsVictory)
+        if (!Application.isPlaying || playerHud == null || playerHud.IsGameOver || playerHud.IsVictory || playerHud.IsIntroActive)
         {
             return;
         }

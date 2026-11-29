@@ -160,7 +160,7 @@ public class SmokeDetectorAlarm : MonoBehaviour
             playerHealthHud = Object.FindAnyObjectByType<PlayerSmokeHealthHUD>();
         }
 
-        if (playerHealthHud != null && playerHealthHud.IsGameOver)
+        if (playerHealthHud != null && (playerHealthHud.IsGameOver || playerHealthHud.IsIntroActive))
         {
             if (!stoppedByPlayerDeath)
             {
@@ -169,7 +169,7 @@ public class SmokeDetectorAlarm : MonoBehaviour
             return;
         }
 
-        if (stoppedByPlayerDeath && playerHealthHud != null && !playerHealthHud.IsGameOver)
+        if (stoppedByPlayerDeath && playerHealthHud != null && !playerHealthHud.IsGameOver && !playerHealthHud.IsIntroActive)
         {
             RestartAlarm();
         }
@@ -290,7 +290,7 @@ public class SmokeDetectorAlarm : MonoBehaviour
         float effectiveVolume = alarmVolume;
         if (Application.isPlaying && playerHealthHud != null)
         {
-            if (playerHealthHud.IsGameOver)
+            if (playerHealthHud.IsGameOver || playerHealthHud.IsIntroActive)
             {
                 effectiveVolume = 0f;
             }
