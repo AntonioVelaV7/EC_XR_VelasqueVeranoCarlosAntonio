@@ -1,11 +1,15 @@
+using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
 using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 using UnityEngine.XR.Interaction.Toolkit;
 using UnityEngine.XR.Interaction.Toolkit.Interactables;
+using UnityEngine.XR.Interaction.Toolkit.Interactors;
+using UnityEngine.XR.Interaction.Toolkit.UI;
 
 /// <summary>
 /// Controls the player's top-left World Space Life/Oxygen HUD, dynamically drains
@@ -289,6 +293,51 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
     [SerializeField]
     private TMP_Text victoryTimeText;
 
+    [Header("Intro Briefing VR Panels (2 Pages Before Game Start)")]
+    [Tooltip("If true, shows the 2-page briefing guide before gameplay starts and after clicking Retry.")]
+    [SerializeField]
+    private bool showIntroOnStart = true;
+
+    [Tooltip("World Space Canvas displaying the 2-page intro briefing in front of the player.")]
+    [SerializeField]
+    private Canvas introCanvas;
+
+    [Tooltip("Root GameObject for Intro Page 1 (Mission & Debris guide).")]
+    [SerializeField]
+    private GameObject introPage1Root;
+
+    [Tooltip("Root GameObject for Intro Page 2 (Voice System & Start Game).")]
+    [SerializeField]
+    private GameObject introPage2Root;
+
+    [Tooltip("Next page arrow Button on Intro Page 1.")]
+    [SerializeField]
+    private Button introNextButton;
+
+    [Tooltip("XRSimpleInteractable on Intro Page 1 Next arrow button.")]
+    [SerializeField]
+    private XRSimpleInteractable introNextXrInteractable;
+
+    [Tooltip("Previous page arrow Button on Intro Page 2.")]
+    [SerializeField]
+    private Button introPrevButton;
+
+    [Tooltip("XRSimpleInteractable on Intro Page 2 Previous arrow button.")]
+    [SerializeField]
+    private XRSimpleInteractable introPrevXrInteractable;
+
+    [Tooltip("Start Game Button on Intro Page 2.")]
+    [SerializeField]
+    private Button introStartButton;
+
+    [Tooltip("XRSimpleInteractable on Intro Page 2 Start Game button.")]
+    [SerializeField]
+    private XRSimpleInteractable introStartXrInteractable;
+
+    [Tooltip("Distance in meters in front of the player camera where the Intro Briefing panel appears.")]
+    [SerializeField]
+    private float introPanelDistance = 1.05f;
+
     [Header("HUD Colors")]
     [SerializeField]
     private Color healthyColor = new Color(0.12f, 0.78f, 0.98f, 1.0f);
@@ -305,6 +354,12 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
 
     [SerializeField]
     private float currentSmokeIntensity = 1.0f;
+
+    [SerializeField]
+    private bool isIntroActive = false;
+
+    [SerializeField]
+    private int currentIntroPageIndex = 0;
 
     [SerializeField]
     private bool isGameOver = false;
@@ -339,6 +394,10 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
     private FieldInfo centerEyeEulerField;
     private FieldInfo leftCtrlEulerField;
     private FieldInfo rightCtrlEulerField;
+    private FieldInfo gripInputField;
+    private FieldInfo triggerInputField;
+    private FieldInfo primaryButtonInputField;
+    private FieldInfo secondaryButtonInputField;
     private MethodInfo applyHmdStateMethod;
     private MethodInfo applyCtrlStateMethod;
     private object initialHmdState;
@@ -347,6 +406,12 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
     private Vector3 initialCenterEyeEuler;
     private Vector3 initialLeftCtrlEuler;
     private Vector3 initialRightCtrlEuler;
+
+    // Re-entrancy and duplicate-click guards for retry/restart and intro navigation
+    private int lastRestartFrame = -1;
+    private float lastRestartRealtime = -10f;
+    private float lastIntroActionRealtime = -10f;
+    private Coroutine postRestartCleanupCoroutine;
 
     private readonly Dictionary<ParticleSystem, float> initialSmokeRates = new Dictionary<ParticleSystem, float>();
     private readonly Dictionary<ParticleSystem, float> initialSmokeSizes = new Dictionary<ParticleSystem, float>();
@@ -380,6 +445,8 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
     public float OxygenNormalized => maxOxygen > 0f ? Mathf.Clamp01(currentOxygen / maxOxygen) : 0f;
     public bool IsPlayerInSmokeZone => isPlayerInSmokeZone;
     public float CurrentSmokeIntensity => currentSmokeIntensity;
+    public bool IsIntroActive => isIntroActive;
+    public int CurrentIntroPageIndex => currentIntroPageIndex;
     public bool IsGameOver => isGameOver;
     public bool IsVictory => isVictory;
     public float CurrentBlackoutAmount => currentBlackoutAmount;
@@ -393,16 +460,7 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
         EnsureReferences();
         if (Application.isPlaying)
         {
-            officeFires = Object.FindObjectsByType<ExtinguishableFire>(FindObjectsInactive.Include);
-            currentOxygen = maxOxygen;
-            isGameOver = false;
-            isVictory = false;
-            ResetEvacuationTimer();
-            ResetCoughThresholds();
-            SetGameOverPanelVisible(false);
-            SetVictoryPanelVisible(false);
-            CacheSmokeParticleBaselines();
-            UpdateIndoorDarknessAndSmokeFog(true);
+            InitializePlayModeState();
         }
         UpdateHudPlacement();
         UpdateHudVisuals();
@@ -415,7 +473,43 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
     {
         if (Application.isPlaying)
         {
+            InitializePlayModeState();
             CacheInitialSpawnTransforms();
+            UpdateHudPlacement();
+            UpdateHudVisuals();
+            UpdateEvacuationTimerVisuals(true);
+            UpdateBlackoutEyesEffect();
+            UpdateIndoorDarknessAndSmokeFog(true);
+        }
+    }
+
+    private void InitializePlayModeState()
+    {
+        EnsureReferences();
+        BindRetryEvents();
+        lastRestartFrame = -1;
+        lastRestartRealtime = -10f;
+        lastIntroActionRealtime = -10f;
+        initialTransformsCached = false;
+        officeFires = Object.FindObjectsByType<ExtinguishableFire>(FindObjectsInactive.Include);
+        currentOxygen = maxOxygen;
+        isGameOver = false;
+        isVictory = false;
+        ResetEvacuationTimer();
+        ResetCoughThresholds();
+        SetGameOverPanelVisible(false);
+        SetVictoryPanelVisible(false);
+        CacheSmokeParticleBaselines();
+        UpdateIndoorDarknessAndSmokeFog(true);
+
+        if (showIntroOnStart && introCanvas != null)
+        {
+            ShowIntroBriefing(0);
+        }
+        else
+        {
+            isIntroActive = false;
+            SetIntroBriefingVisible(false, 0);
         }
     }
 
@@ -449,8 +543,11 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
     {
         if (retryButton != null)
         {
-            retryButton.onClick.RemoveListener(RestartGame);
-            retryButton.onClick.AddListener(RestartGame);
+            retryButton.onClick.RemoveListener(OnRetryUiButtonClicked);
+            if (retryButton.onClick.GetPersistentEventCount() == 0)
+            {
+                retryButton.onClick.AddListener(OnRetryUiButtonClicked);
+            }
         }
 
         if (retryXrInteractable != null)
@@ -458,13 +555,15 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
             retryXrInteractable.selectEntered.RemoveListener(OnRetryXrSelected);
             retryXrInteractable.selectEntered.AddListener(OnRetryXrSelected);
             retryXrInteractable.activated.RemoveListener(OnRetryXrActivated);
-            retryXrInteractable.activated.AddListener(OnRetryXrActivated);
         }
 
         if (victoryRetryButton != null)
         {
-            victoryRetryButton.onClick.RemoveListener(RestartGame);
-            victoryRetryButton.onClick.AddListener(RestartGame);
+            victoryRetryButton.onClick.RemoveListener(OnRetryUiButtonClicked);
+            if (victoryRetryButton.onClick.GetPersistentEventCount() == 0)
+            {
+                victoryRetryButton.onClick.AddListener(OnRetryUiButtonClicked);
+            }
         }
 
         if (victoryRetryXrInteractable != null)
@@ -472,7 +571,51 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
             victoryRetryXrInteractable.selectEntered.RemoveListener(OnRetryXrSelected);
             victoryRetryXrInteractable.selectEntered.AddListener(OnRetryXrSelected);
             victoryRetryXrInteractable.activated.RemoveListener(OnRetryXrActivated);
-            victoryRetryXrInteractable.activated.AddListener(OnRetryXrActivated);
+        }
+
+        if (introNextButton != null)
+        {
+            introNextButton.onClick.RemoveListener(OnIntroNextPageClicked);
+            if (introNextButton.onClick.GetPersistentEventCount() == 0)
+            {
+                introNextButton.onClick.AddListener(OnIntroNextPageClicked);
+            }
+        }
+
+        if (introNextXrInteractable != null)
+        {
+            introNextXrInteractable.selectEntered.RemoveListener(OnIntroNextXrSelected);
+            introNextXrInteractable.selectEntered.AddListener(OnIntroNextXrSelected);
+        }
+
+        if (introPrevButton != null)
+        {
+            introPrevButton.onClick.RemoveListener(OnIntroPrevPageClicked);
+            if (introPrevButton.onClick.GetPersistentEventCount() == 0)
+            {
+                introPrevButton.onClick.AddListener(OnIntroPrevPageClicked);
+            }
+        }
+
+        if (introPrevXrInteractable != null)
+        {
+            introPrevXrInteractable.selectEntered.RemoveListener(OnIntroPrevXrSelected);
+            introPrevXrInteractable.selectEntered.AddListener(OnIntroPrevXrSelected);
+        }
+
+        if (introStartButton != null)
+        {
+            introStartButton.onClick.RemoveListener(OnIntroStartGameClicked);
+            if (introStartButton.onClick.GetPersistentEventCount() == 0)
+            {
+                introStartButton.onClick.AddListener(OnIntroStartGameClicked);
+            }
+        }
+
+        if (introStartXrInteractable != null)
+        {
+            introStartXrInteractable.selectEntered.RemoveListener(OnIntroStartXrSelected);
+            introStartXrInteractable.selectEntered.AddListener(OnIntroStartXrSelected);
         }
     }
 
@@ -480,7 +623,7 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
     {
         if (retryButton != null)
         {
-            retryButton.onClick.RemoveListener(RestartGame);
+            retryButton.onClick.RemoveListener(OnRetryUiButtonClicked);
         }
 
         if (retryXrInteractable != null)
@@ -491,7 +634,7 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
 
         if (victoryRetryButton != null)
         {
-            victoryRetryButton.onClick.RemoveListener(RestartGame);
+            victoryRetryButton.onClick.RemoveListener(OnRetryUiButtonClicked);
         }
 
         if (victoryRetryXrInteractable != null)
@@ -499,16 +642,218 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
             victoryRetryXrInteractable.selectEntered.RemoveListener(OnRetryXrSelected);
             victoryRetryXrInteractable.activated.RemoveListener(OnRetryXrActivated);
         }
+
+        if (introNextButton != null)
+        {
+            introNextButton.onClick.RemoveListener(OnIntroNextPageClicked);
+        }
+
+        if (introNextXrInteractable != null)
+        {
+            introNextXrInteractable.selectEntered.RemoveListener(OnIntroNextXrSelected);
+        }
+
+        if (introPrevButton != null)
+        {
+            introPrevButton.onClick.RemoveListener(OnIntroPrevPageClicked);
+        }
+
+        if (introPrevXrInteractable != null)
+        {
+            introPrevXrInteractable.selectEntered.RemoveListener(OnIntroPrevXrSelected);
+        }
+
+        if (introStartButton != null)
+        {
+            introStartButton.onClick.RemoveListener(OnIntroStartGameClicked);
+        }
+
+        if (introStartXrInteractable != null)
+        {
+            introStartXrInteractable.selectEntered.RemoveListener(OnIntroStartXrSelected);
+        }
+    }
+
+    public void OnIntroNextPageClicked()
+    {
+        if (!isIntroActive || currentIntroPageIndex != 0)
+        {
+            return;
+        }
+
+        if (Application.isPlaying && (Time.unscaledTime - lastIntroActionRealtime) < 0.22f)
+        {
+            return;
+        }
+
+        lastIntroActionRealtime = Time.unscaledTime;
+        ForceReleaseAllXRAndUIInteractions();
+        ClearXRSimulatorHeldButtons();
+        SetIntroBriefingVisible(true, 1);
+    }
+
+    private void OnIntroNextXrSelected(SelectEnterEventArgs args)
+    {
+        if (!isIntroActive || currentIntroPageIndex != 0)
+        {
+            if (args != null && args.manager != null && args.interactorObject != null && args.interactableObject != null)
+            {
+                args.manager.SelectCancel(args.interactorObject, args.interactableObject);
+            }
+            return;
+        }
+
+        OnIntroNextPageClicked();
+    }
+
+    public void OnIntroPrevPageClicked()
+    {
+        if (!isIntroActive || currentIntroPageIndex != 1)
+        {
+            return;
+        }
+
+        if (Application.isPlaying && (Time.unscaledTime - lastIntroActionRealtime) < 0.22f)
+        {
+            return;
+        }
+
+        lastIntroActionRealtime = Time.unscaledTime;
+        ForceReleaseAllXRAndUIInteractions();
+        ClearXRSimulatorHeldButtons();
+        SetIntroBriefingVisible(true, 0);
+    }
+
+    private void OnIntroPrevXrSelected(SelectEnterEventArgs args)
+    {
+        if (!isIntroActive || currentIntroPageIndex != 1)
+        {
+            if (args != null && args.manager != null && args.interactorObject != null && args.interactableObject != null)
+            {
+                args.manager.SelectCancel(args.interactorObject, args.interactableObject);
+            }
+            return;
+        }
+
+        OnIntroPrevPageClicked();
+    }
+
+    public void OnIntroStartGameClicked()
+    {
+        if (!isIntroActive)
+        {
+            return;
+        }
+
+        if (Application.isPlaying && (Time.unscaledTime - lastIntroActionRealtime) < 0.22f)
+        {
+            return;
+        }
+
+        StartGameFromIntro();
+    }
+
+    private void OnIntroStartXrSelected(SelectEnterEventArgs args)
+    {
+        if (!isIntroActive)
+        {
+            if (args != null && args.manager != null && args.interactorObject != null && args.interactableObject != null)
+            {
+                args.manager.SelectCancel(args.interactorObject, args.interactableObject);
+            }
+            return;
+        }
+
+        OnIntroStartGameClicked();
+    }
+
+    /// <summary>
+    /// Closes the intro briefing panels, releases all XR/UI selections cleanly,
+    /// keeps oxygen at 100%, starts the evacuation stopwatch from 00:00.00, and begins gameplay.
+    /// </summary>
+    [ContextMenu("Start Game From Intro")]
+    public void StartGameFromIntro()
+    {
+        lastIntroActionRealtime = Time.unscaledTime;
+        ForceReleaseAllXRAndUIInteractions();
+        ClearXRSimulatorHeldButtons();
+        SetIntroBriefingVisible(false, 0);
+
+        isIntroActive = false;
+        currentOxygen = maxOxygen;
+        isPlayerInSmokeZone = CheckPlayerInsideOfficeSmoke();
+        ResetEvacuationTimer();
+        ResetCoughThresholds();
+
+        if (smokeDetectorAlarm != null)
+        {
+            smokeDetectorAlarm.RestartAlarm();
+        }
+
+        UpdateHudPlacement();
+        UpdateHudVisuals();
+        UpdateEvacuationTimerVisuals(true);
+        UpdateBlackoutEyesEffect();
+        UpdateIndoorDarknessAndSmokeFog(true);
+
+        if (Application.isPlaying && isActiveAndEnabled)
+        {
+            if (postRestartCleanupCoroutine != null)
+            {
+                StopCoroutine(postRestartCleanupCoroutine);
+            }
+            postRestartCleanupCoroutine = StartCoroutine(PostRestartInteractionCleanupCoroutine());
+        }
+
+        Debug.Log("[PlayerSmokeHealthHUD] ¡Juego iniciado desde los paneles de guía! Oxígeno al 100% y cronómetro en marcha.");
+    }
+
+    /// <summary>
+    /// Displays the 2-page intro briefing panel in front of the player while freezing
+    /// oxygen at 100% and pausing the evacuation stopwatch at 00:00.00.
+    /// </summary>
+    public void ShowIntroBriefing(int pageIndex = 0)
+    {
+        EnsureReferences();
+        isIntroActive = true;
+        currentOxygen = maxOxygen;
+        isEvacuationTimerRunning = false;
+        lastIntroActionRealtime = Time.unscaledTime;
+
+        SetIntroBriefingVisible(true, pageIndex);
+        PositionIntroPanelInFrontOfCamera(true);
+        UpdateHudVisuals();
+        UpdateEvacuationTimerVisuals(true);
+        UpdateBlackoutEyesEffect();
+    }
+
+    public void OnRetryUiButtonClicked()
+    {
+        if (!isGameOver && !isVictory)
+        {
+            return;
+        }
+
+        RestartGame();
     }
 
     private void OnRetryXrSelected(SelectEnterEventArgs args)
     {
+        if (!isGameOver && !isVictory)
+        {
+            if (args != null && args.manager != null && args.interactorObject != null && args.interactableObject != null)
+            {
+                args.manager.SelectCancel(args.interactorObject, args.interactableObject);
+            }
+            return;
+        }
+
         RestartGame();
     }
 
     private void OnRetryXrActivated(ActivateEventArgs args)
     {
-        RestartGame();
+        // Intentionally unused: retry buttons must never re-trigger on Activate while selected.
     }
 
     private void CacheInitialSpawnTransforms()
@@ -573,6 +918,10 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
                 centerEyeEulerField = simType.GetField("m_CenterEyeEuler", flags);
                 leftCtrlEulerField = simType.GetField("m_LeftControllerEuler", flags);
                 rightCtrlEulerField = simType.GetField("m_RightControllerEuler", flags);
+                gripInputField = simType.GetField("m_GripInput", flags);
+                triggerInputField = simType.GetField("m_TriggerInput", flags);
+                primaryButtonInputField = simType.GetField("m_PrimaryButtonInput", flags);
+                secondaryButtonInputField = simType.GetField("m_SecondaryButtonInput", flags);
 
                 if (hmdStateField != null) initialHmdState = hmdStateField.GetValue(xrSimulatorComp);
                 if (leftCtrlStateField != null) initialLeftCtrlState = leftCtrlStateField.GetValue(xrSimulatorComp);
@@ -594,10 +943,27 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
         initialTransformsCached = true;
     }
 
+    private void ClearXRSimulatorHeldButtons()
+    {
+        if (xrSimulatorComp == null)
+        {
+            return;
+        }
+
+        if (gripInputField != null) gripInputField.SetValue(xrSimulatorComp, false);
+        if (triggerInputField != null) triggerInputField.SetValue(xrSimulatorComp, false);
+        if (primaryButtonInputField != null) primaryButtonInputField.SetValue(xrSimulatorComp, false);
+        if (secondaryButtonInputField != null) secondaryButtonInputField.SetValue(xrSimulatorComp, false);
+    }
+
     private void ResetXRSimulatorAndPlayerToSpawn()
     {
         if (xrSimulatorComp != null)
         {
+            // Clear any held simulated button inputs so the simulator does not re-apply
+            // grip/trigger on the next frame after teleporting back to spawn.
+            ClearXRSimulatorHeldButtons();
+
             if (hmdStateField != null && initialHmdState != null)
                 hmdStateField.SetValue(xrSimulatorComp, initialHmdState);
             if (leftCtrlStateField != null && initialLeftCtrlState != null)
@@ -660,7 +1026,148 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
             }
 
             if (cc != null) cc.enabled = true;
+            Physics.SyncTransforms();
         }
+    }
+
+    /// <summary>
+    /// Cancels all active XR selections and hovers on the retry buttons and all player XR interactors,
+    /// and clears EventSystem UI selection so neither controller stays locked after clicking Retry.
+    /// </summary>
+    private void ForceReleaseAllXRAndUIInteractions()
+    {
+        ReleaseInteractable(retryXrInteractable);
+        ReleaseInteractable(victoryRetryXrInteractable);
+        ReleaseInteractable(introNextXrInteractable);
+        ReleaseInteractable(introPrevXrInteractable);
+        ReleaseInteractable(introStartXrInteractable);
+
+        XRBaseInteractor[] interactors = xrOriginTransform != null
+            ? xrOriginTransform.GetComponentsInChildren<XRBaseInteractor>(true)
+            : Object.FindObjectsByType<XRBaseInteractor>(FindObjectsInactive.Include);
+
+        if (interactors != null)
+        {
+            foreach (XRBaseInteractor interactor in interactors)
+            {
+                if (interactor == null || interactor.interactionManager == null)
+                {
+                    continue;
+                }
+
+                if (interactor is IXRSelectInteractor selectInteractor && selectInteractor.hasSelection)
+                {
+                    interactor.interactionManager.CancelInteractorSelection(selectInteractor);
+                }
+
+                if (interactor is IXRHoverInteractor hoverInteractor && hoverInteractor.hasHover)
+                {
+                    interactor.interactionManager.CancelInteractorHover(hoverInteractor);
+                }
+            }
+        }
+
+        if (EventSystem.current != null)
+        {
+            EventSystem.current.SetSelectedGameObject(null);
+        }
+    }
+
+    private static void ReleaseInteractable(XRBaseInteractable interactable)
+    {
+        if (interactable == null || interactable.interactionManager == null)
+        {
+            return;
+        }
+
+        if (interactable is IXRSelectInteractable selectInteractable && selectInteractable.isSelected)
+        {
+            interactable.interactionManager.CancelInteractableSelection(selectInteractable);
+        }
+
+        if (interactable is IXRHoverInteractable hoverInteractable && hoverInteractable.isHovered)
+        {
+            interactable.interactionManager.CancelInteractableHover(hoverInteractable);
+        }
+    }
+
+    private IEnumerator PostRestartInteractionCleanupCoroutine()
+    {
+        // Wait one frame so InputSystem / XRUIInputModule finish processing the click frame,
+        // then ensure no stale UI focus or selection on hidden retry interactables remains.
+        yield return null;
+
+        if (!isGameOver)
+        {
+            ReleaseInteractable(retryXrInteractable);
+        }
+
+        if (!isVictory)
+        {
+            ReleaseInteractable(victoryRetryXrInteractable);
+        }
+
+        if (!isIntroActive)
+        {
+            ReleaseInteractable(introNextXrInteractable);
+            ReleaseInteractable(introPrevXrInteractable);
+            ReleaseInteractable(introStartXrInteractable);
+        }
+
+        if (!isGameOver && !isVictory)
+        {
+            XRBaseInteractor[] interactors = xrOriginTransform != null
+                ? xrOriginTransform.GetComponentsInChildren<XRBaseInteractor>(true)
+                : null;
+
+            if (interactors != null)
+            {
+                foreach (XRBaseInteractor interactor in interactors)
+                {
+                    if (interactor == null || interactor.interactionManager == null)
+                    {
+                        continue;
+                    }
+
+                    if (interactor is IXRSelectInteractor selectInteractor && selectInteractor.hasSelection)
+                    {
+                        var selected = new List<IXRSelectInteractable>(selectInteractor.interactablesSelected);
+                        foreach (var sel in selected)
+                        {
+                            MonoBehaviour mb = sel as MonoBehaviour;
+                            bool isRetryOrDisabled = mb == null
+                                || !mb.isActiveAndEnabled
+                                || mb == retryXrInteractable
+                                || mb == victoryRetryXrInteractable
+                                || (!isIntroActive && (mb == introNextXrInteractable || mb == introPrevXrInteractable || mb == introStartXrInteractable));
+
+                            if (isRetryOrDisabled)
+                            {
+                                interactor.interactionManager.CancelInteractorSelection(selectInteractor);
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (EventSystem.current != null && EventSystem.current.currentSelectedGameObject != null)
+            {
+                GameObject selObj = EventSystem.current.currentSelectedGameObject;
+                bool isClosedPanelBtn = (retryButton != null && selObj == retryButton.gameObject)
+                    || (victoryRetryButton != null && selObj == victoryRetryButton.gameObject)
+                    || (!isIntroActive && (
+                        (introNextButton != null && selObj == introNextButton.gameObject)
+                        || (introPrevButton != null && selObj == introPrevButton.gameObject)
+                        || (introStartButton != null && selObj == introStartButton.gameObject)));
+                if (isClosedPanelBtn)
+                {
+                    EventSystem.current.SetSelectedGameObject(null);
+                }
+            }
+        }
+
+        postRestartCleanupCoroutine = null;
     }
 
     private void Update()
@@ -686,6 +1193,20 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
         if (isVictory)
         {
             UpdateVictoryPanelFollow();
+            UpdateIndoorDarknessAndSmokeFog(false);
+            return;
+        }
+
+        if (isIntroActive)
+        {
+            // Keep player completely safe while reading the 2-page intro guide:
+            // oxygen stays locked at 100% and evacuation stopwatch stays paused at 00:00.00.
+            currentOxygen = maxOxygen;
+            isEvacuationTimerRunning = false;
+            UpdateHudVisuals();
+            UpdateEvacuationTimerVisuals(false);
+            UpdateBlackoutEyesEffect();
+            UpdateIntroPanelFollow();
             UpdateIndoorDarknessAndSmokeFog(false);
             return;
         }
@@ -750,6 +1271,10 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
             else if (isVictory)
             {
                 UpdateVictoryPanelFollow();
+            }
+            else if (isIntroActive)
+            {
+                UpdateIntroPanelFollow();
             }
         }
     }
@@ -996,9 +1521,28 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
     [ContextMenu("Restart Game (Retry)")]
     public void RestartGame()
     {
+        if (Application.isPlaying)
+        {
+            if (Time.frameCount == lastRestartFrame || (Time.unscaledTime - lastRestartRealtime) < 0.25f)
+            {
+                return;
+            }
+            lastRestartFrame = Time.frameCount;
+            lastRestartRealtime = Time.unscaledTime;
+        }
+
         EnsureReferences();
         CacheInitialSpawnTransforms();
 
+        // 1. Immediately release ALL XR selections/hovers and UI focus, and completely disable
+        // both retry panels (Canvas, raycasters, Button, Collider, XRSimpleInteractable, children)
+        // BEFORE resetting controller states and teleporting, so neither hand remains locked to a retry button.
+        ForceReleaseAllXRAndUIInteractions();
+        SetGameOverPanelVisible(false);
+        SetVictoryPanelVisible(false);
+        SetIntroBriefingVisible(false, 0);
+
+        // 2. Reset XRDeviceSimulator pose + held button flags and return player to initial spawn.
         ResetXRSimulatorAndPlayerToSpawn();
 
         if (reloadSceneOnRetry && Application.isPlaying)
@@ -1010,8 +1554,6 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
 
         isGameOver = false;
         isVictory = false;
-        SetGameOverPanelVisible(false);
-        SetVictoryPanelVisible(false);
 
         if (extinguisher != null)
         {
@@ -1021,11 +1563,7 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
             XRGrabInteractable grab = extinguisher.GrabInteractable;
             if (grab != null && grab.isSelected && grab.interactionManager != null)
             {
-                var interactors = new List<UnityEngine.XR.Interaction.Toolkit.Interactors.IXRSelectInteractor>(grab.interactorsSelecting);
-                foreach (var interactor in interactors)
-                {
-                    grab.interactionManager.SelectExit(interactor, grab);
-                }
+                grab.interactionManager.CancelInteractableSelection((IXRSelectInteractable)grab);
             }
 
             Rigidbody rb = extinguisher.GetComponent<Rigidbody>();
@@ -1108,22 +1646,123 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
         UpdateEvacuationTimerVisuals(true);
         UpdateBlackoutEyesEffect();
 
-        Debug.Log("[PlayerSmokeHealthHUD] ¡Juego reiniciado por completo! Cronómetro en 00:00.00, vista restaurada y jugador de vuelta en el spawn inicial.");
+        if (showIntroOnStart && introCanvas != null)
+        {
+            // Return to Intro Page 1 after Retry so the player reads/confirms "INICIAR JUEGO" again,
+            // with oxygen protected at 100% and stopwatch frozen at 00:00.00.
+            ShowIntroBriefing(0);
+        }
+        else
+        {
+            isIntroActive = false;
+            SetIntroBriefingVisible(false, 0);
+        }
+
+        if (Application.isPlaying && isActiveAndEnabled)
+        {
+            if (postRestartCleanupCoroutine != null)
+            {
+                StopCoroutine(postRestartCleanupCoroutine);
+            }
+            postRestartCleanupCoroutine = StartCoroutine(PostRestartInteractionCleanupCoroutine());
+        }
+
+        Debug.Log("[PlayerSmokeHealthHUD] ¡Juego reiniciado por completo! Panel de guía restaurado, oxígeno al 100% y cronómetro en 00:00.00.");
     }
 
-    private void SetGameOverPanelVisible(bool visible)
+    private void SetRetryPanelVisible(Canvas panelCanvas, Button panelButton, XRSimpleInteractable panelInteractable, bool visible)
     {
-        if (gameOverCanvas == null)
+        if (panelCanvas == null)
         {
             return;
         }
 
-        gameOverCanvas.enabled = visible;
-        if (retryXrInteractable != null)
+        if (!visible)
         {
-            Collider col = retryXrInteractable.GetComponent<Collider>();
-            if (col != null) col.enabled = visible;
+            ReleaseInteractable(panelInteractable);
+
+            if (panelInteractable != null)
+            {
+                panelInteractable.enabled = false;
+                Collider col = panelInteractable.GetComponent<Collider>();
+                if (col != null) col.enabled = false;
+            }
+
+            if (panelButton != null)
+            {
+                panelButton.interactable = false;
+                if (EventSystem.current != null && EventSystem.current.currentSelectedGameObject == panelButton.gameObject)
+                {
+                    EventSystem.current.SetSelectedGameObject(null);
+                }
+            }
+
+            GraphicRaycaster[] graphicRaycasters = panelCanvas.GetComponents<GraphicRaycaster>();
+            for (int i = 0; i < graphicRaycasters.Length; i++)
+            {
+                if (graphicRaycasters[i] != null) graphicRaycasters[i].enabled = false;
+            }
+
+            TrackedDeviceGraphicRaycaster[] trackedRaycasters = panelCanvas.GetComponents<TrackedDeviceGraphicRaycaster>();
+            for (int i = 0; i < trackedRaycasters.Length; i++)
+            {
+                if (trackedRaycasters[i] != null) trackedRaycasters[i].enabled = false;
+            }
+
+            // Deactivate visual/interactive children while keeping the root Canvas GameObject active for GameObject.Find()
+            for (int i = 0; i < panelCanvas.transform.childCount; i++)
+            {
+                Transform child = panelCanvas.transform.GetChild(i);
+                if (child != null && child.gameObject.activeSelf)
+                {
+                    child.gameObject.SetActive(false);
+                }
+            }
+
+            panelCanvas.enabled = false;
         }
+        else
+        {
+            for (int i = 0; i < panelCanvas.transform.childCount; i++)
+            {
+                Transform child = panelCanvas.transform.GetChild(i);
+                if (child != null && !child.gameObject.activeSelf)
+                {
+                    child.gameObject.SetActive(true);
+                }
+            }
+
+            panelCanvas.enabled = true;
+
+            GraphicRaycaster[] graphicRaycasters = panelCanvas.GetComponents<GraphicRaycaster>();
+            for (int i = 0; i < graphicRaycasters.Length; i++)
+            {
+                if (graphicRaycasters[i] != null) graphicRaycasters[i].enabled = true;
+            }
+
+            TrackedDeviceGraphicRaycaster[] trackedRaycasters = panelCanvas.GetComponents<TrackedDeviceGraphicRaycaster>();
+            for (int i = 0; i < trackedRaycasters.Length; i++)
+            {
+                if (trackedRaycasters[i] != null) trackedRaycasters[i].enabled = true;
+            }
+
+            if (panelButton != null)
+            {
+                panelButton.interactable = true;
+            }
+
+            if (panelInteractable != null)
+            {
+                Collider col = panelInteractable.GetComponent<Collider>();
+                if (col != null) col.enabled = true;
+                panelInteractable.enabled = true;
+            }
+        }
+    }
+
+    private void SetGameOverPanelVisible(bool visible)
+    {
+        SetRetryPanelVisible(gameOverCanvas, retryButton, retryXrInteractable, visible);
     }
 
     private void PositionGameOverPanelInFrontOfCamera(bool immediate)
@@ -1176,16 +1815,173 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
 
     private void SetVictoryPanelVisible(bool visible)
     {
-        if (victoryCanvas == null)
+        SetRetryPanelVisible(victoryCanvas, victoryRetryButton, victoryRetryXrInteractable, visible);
+    }
+
+    private void SetIntroButtonInteractive(Button btn, XRSimpleInteractable xrInteractable, bool interactive)
+    {
+        if (!interactive)
+        {
+            ReleaseInteractable(xrInteractable);
+        }
+
+        if (xrInteractable != null)
+        {
+            xrInteractable.enabled = interactive;
+            Collider col = xrInteractable.GetComponent<Collider>();
+            if (col != null) col.enabled = interactive;
+        }
+
+        if (btn != null)
+        {
+            btn.interactable = interactive;
+            if (!interactive && EventSystem.current != null && EventSystem.current.currentSelectedGameObject == btn.gameObject)
+            {
+                EventSystem.current.SetSelectedGameObject(null);
+            }
+        }
+    }
+
+    private void SetIntroBriefingVisible(bool visible, int pageIndex)
+    {
+        if (introCanvas == null)
         {
             return;
         }
 
-        victoryCanvas.enabled = visible;
-        if (victoryRetryXrInteractable != null)
+        currentIntroPageIndex = Mathf.Clamp(pageIndex, 0, 1);
+
+        if (!visible)
         {
-            Collider col = victoryRetryXrInteractable.GetComponent<Collider>();
-            if (col != null) col.enabled = visible;
+            SetIntroButtonInteractive(introNextButton, introNextXrInteractable, false);
+            SetIntroButtonInteractive(introPrevButton, introPrevXrInteractable, false);
+            SetIntroButtonInteractive(introStartButton, introStartXrInteractable, false);
+
+            GraphicRaycaster[] graphicRaycasters = introCanvas.GetComponents<GraphicRaycaster>();
+            for (int i = 0; i < graphicRaycasters.Length; i++)
+            {
+                if (graphicRaycasters[i] != null) graphicRaycasters[i].enabled = false;
+            }
+
+            TrackedDeviceGraphicRaycaster[] trackedRaycasters = introCanvas.GetComponents<TrackedDeviceGraphicRaycaster>();
+            for (int i = 0; i < trackedRaycasters.Length; i++)
+            {
+                if (trackedRaycasters[i] != null) trackedRaycasters[i].enabled = false;
+            }
+
+            if (introPage1Root != null) introPage1Root.SetActive(false);
+            if (introPage2Root != null) introPage2Root.SetActive(false);
+
+            for (int i = 0; i < introCanvas.transform.childCount; i++)
+            {
+                Transform child = introCanvas.transform.GetChild(i);
+                if (child != null && child.gameObject.activeSelf)
+                {
+                    child.gameObject.SetActive(false);
+                }
+            }
+
+            introCanvas.enabled = false;
+        }
+        else
+        {
+            for (int i = 0; i < introCanvas.transform.childCount; i++)
+            {
+                Transform child = introCanvas.transform.GetChild(i);
+                if (child != null && !child.gameObject.activeSelf)
+                {
+                    child.gameObject.SetActive(true);
+                }
+            }
+
+            introCanvas.enabled = true;
+
+            GraphicRaycaster[] graphicRaycasters = introCanvas.GetComponents<GraphicRaycaster>();
+            for (int i = 0; i < graphicRaycasters.Length; i++)
+            {
+                if (graphicRaycasters[i] != null) graphicRaycasters[i].enabled = true;
+            }
+
+            TrackedDeviceGraphicRaycaster[] trackedRaycasters = introCanvas.GetComponents<TrackedDeviceGraphicRaycaster>();
+            for (int i = 0; i < trackedRaycasters.Length; i++)
+            {
+                if (trackedRaycasters[i] != null) trackedRaycasters[i].enabled = true;
+            }
+
+            bool showPage1 = (currentIntroPageIndex == 0);
+            bool showPage2 = (currentIntroPageIndex == 1);
+
+            // Disable inactive page buttons BEFORE toggling pages so no XR selection lingers
+            if (!showPage1)
+            {
+                SetIntroButtonInteractive(introNextButton, introNextXrInteractable, false);
+            }
+            if (!showPage2)
+            {
+                SetIntroButtonInteractive(introPrevButton, introPrevXrInteractable, false);
+                SetIntroButtonInteractive(introStartButton, introStartXrInteractable, false);
+            }
+
+            if (introPage1Root != null) introPage1Root.SetActive(showPage1);
+            if (introPage2Root != null) introPage2Root.SetActive(showPage2);
+
+            if (showPage1)
+            {
+                SetIntroButtonInteractive(introNextButton, introNextXrInteractable, true);
+            }
+            if (showPage2)
+            {
+                SetIntroButtonInteractive(introPrevButton, introPrevXrInteractable, true);
+                SetIntroButtonInteractive(introStartButton, introStartXrInteractable, true);
+            }
+        }
+    }
+
+    private void PositionIntroPanelInFrontOfCamera(bool immediate)
+    {
+        if (introCanvas == null || playerCamera == null)
+        {
+            return;
+        }
+
+        Vector3 camPos = playerCamera.transform.position;
+        Vector3 forward = playerCamera.transform.forward;
+        Vector3 flatForward = new Vector3(forward.x, 0f, forward.z);
+        if (flatForward.sqrMagnitude < 0.001f)
+        {
+            flatForward = forward;
+        }
+        flatForward.Normalize();
+
+        Vector3 targetPos = camPos + flatForward * introPanelDistance;
+        targetPos.y = camPos.y - 0.04f;
+        Quaternion targetRot = Quaternion.LookRotation(flatForward, Vector3.up);
+
+        if (immediate)
+        {
+            introCanvas.transform.SetPositionAndRotation(targetPos, targetRot);
+        }
+        else
+        {
+            introCanvas.transform.position = Vector3.Lerp(introCanvas.transform.position, targetPos, Time.deltaTime * 4f);
+            introCanvas.transform.rotation = Quaternion.Slerp(introCanvas.transform.rotation, targetRot, Time.deltaTime * 4f);
+        }
+    }
+
+    private void UpdateIntroPanelFollow()
+    {
+        if (introCanvas == null || !introCanvas.enabled || playerCamera == null)
+        {
+            return;
+        }
+
+        Vector3 toPanel = introCanvas.transform.position - playerCamera.transform.position;
+        float dist = toPanel.magnitude;
+        float angle = Vector3.Angle(playerCamera.transform.forward, toPanel);
+
+        if (angle > 38f || Mathf.Abs(dist - introPanelDistance) > 0.35f)
+        {
+            PositionIntroPanelInFrontOfCamera(false);
         }
     }
 
@@ -1449,6 +2245,68 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
                 {
                     victoryTimeText = timeTr.GetComponent<TMP_Text>();
                 }
+            }
+        }
+
+        if (introCanvas == null)
+        {
+            GameObject introCanvasObj = GameObject.Find("IntroBriefingVRCanvas");
+            if (introCanvasObj != null)
+            {
+                introCanvas = introCanvasObj.GetComponent<Canvas>();
+            }
+        }
+
+        if (introCanvas != null)
+        {
+            if (introPage1Root == null)
+            {
+                Transform p1Tr = introCanvas.transform.Find("IntroBorder/IntroPanelBg/Page1_Mision");
+                if (p1Tr != null) introPage1Root = p1Tr.gameObject;
+            }
+            if (introPage2Root == null)
+            {
+                Transform p2Tr = introCanvas.transform.Find("IntroBorder/IntroPanelBg/Page2_VozInicio");
+                if (p2Tr != null) introPage2Root = p2Tr.gameObject;
+            }
+            if (introNextButton == null && introPage1Root != null)
+            {
+                Transform nextTr = introPage1Root.transform.Find("NextPageButton");
+                if (nextTr != null)
+                {
+                    introNextButton = nextTr.GetComponent<Button>();
+                    introNextXrInteractable = nextTr.GetComponent<XRSimpleInteractable>();
+                }
+            }
+            if (introNextXrInteractable == null && introNextButton != null)
+            {
+                introNextXrInteractable = introNextButton.GetComponent<XRSimpleInteractable>();
+            }
+            if (introPrevButton == null && introPage2Root != null)
+            {
+                Transform prevTr = introPage2Root.transform.Find("PrevPageButton");
+                if (prevTr != null)
+                {
+                    introPrevButton = prevTr.GetComponent<Button>();
+                    introPrevXrInteractable = prevTr.GetComponent<XRSimpleInteractable>();
+                }
+            }
+            if (introPrevXrInteractable == null && introPrevButton != null)
+            {
+                introPrevXrInteractable = introPrevButton.GetComponent<XRSimpleInteractable>();
+            }
+            if (introStartButton == null && introPage2Root != null)
+            {
+                Transform startTr = introPage2Root.transform.Find("StartGameButton");
+                if (startTr != null)
+                {
+                    introStartButton = startTr.GetComponent<Button>();
+                    introStartXrInteractable = startTr.GetComponent<XRSimpleInteractable>();
+                }
+            }
+            if (introStartXrInteractable == null && introStartButton != null)
+            {
+                introStartXrInteractable = introStartButton.GetComponent<XRSimpleInteractable>();
             }
         }
     }
