@@ -1036,11 +1036,16 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
             }
 
             extinguisher.transform.SetPositionAndRotation(initialExtinguisherPos, initialExtinguisherRot);
+            if (extinguisher.NozzlePhysics != null)
+            {
+                extinguisher.NozzlePhysics.ResetToRest();
+            }
             extinguisher.UpdateHudVisuals();
         }
 
         EvacuationDebrisItem.ResetAllDebrisItems();
         EmergencyExitDoor.ResetAllDoors();
+        EvacuationNPCController.ResetAllNPCs();
 
         if (smokeDetectorAlarm != null)
         {
