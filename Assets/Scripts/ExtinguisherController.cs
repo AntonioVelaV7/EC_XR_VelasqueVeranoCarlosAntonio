@@ -17,6 +17,30 @@ public class ExtinguisherController : MonoBehaviour
     [SerializeField]
     private ParticleSystem smokeParticles;
 
+    [Header("Grab Feedback VFX (Yellow Sparkles)")]
+    [Tooltip("ParticleSystem of small yellow particles surrounding the extinguisher when grabbed.")]
+    [SerializeField]
+    private ParticleSystem grabFeedbackParticles;
+
+    [Tooltip("Immediate burst of yellow sparkles emitted right when the extinguisher is grabbed.")]
+    [Range(0, 120)]
+    [SerializeField]
+    private int grabInitialBurstCount = 55;
+
+    [Tooltip("Maximum duration in seconds that the grab sparkle particles remain visible.")]
+    [Range(0.2f, 3f)]
+    [SerializeField]
+    private float grabParticlesMaxDuration = 1.0f;
+
+    [Tooltip("If true, keeps emitting soft yellow sparkles around the extinguisher while it is held.")]
+    [SerializeField]
+    private bool keepGrabParticlesWhileHeld = false;
+
+    [Header("Articulated Hose / Nozzle Physics")]
+    [Tooltip("Physics controller that lifts the hose/nozzle while spraying and drops it under gravity when stopped.")]
+    [SerializeField]
+    private ExtinguisherNozzlePhysics nozzlePhysics;
+
     [Header("Spray Detection Trigger (Optional)")]
     [Tooltip("Optional trigger collider along the nozzle spray cone. Activated while spraying.")]
     [SerializeField]
@@ -151,6 +175,7 @@ public class ExtinguisherController : MonoBehaviour
     private Vector3 baseTriggerLocalPos = new Vector3(0f, 0f, 1.2f);
     private Vector3 baseTriggerLocalScale = Vector3.one;
     private static Sprite fallbackWhiteSprite;
+    private bool sprayOutputActive = false;
 
     #region Properties
     public ParticleSystem SmokeParticles
@@ -163,6 +188,18 @@ public class ExtinguisherController : MonoBehaviour
     {
         get => smokeParticles;
         set => smokeParticles = value;
+    }
+
+    public ParticleSystem GrabFeedbackParticles
+    {
+        get => grabFeedbackParticles;
+        set => grabFeedbackParticles = value;
+    }
+
+    public ExtinguisherNozzlePhysics NozzlePhysics
+    {
+        get => nozzlePhysics;
+        set => nozzlePhysics = value;
     }
 
     public XRGrabInteractable GrabInteractable
@@ -207,9 +244,43 @@ public class ExtinguisherController : MonoBehaviour
             grabInteractable = GetComponent<XRGrabInteractable>();
         }
 
+        if (nozzlePhysics == null)
+        {
+            nozzlePhysics = GetComponentInChildren<ExtinguisherNozzlePhysics>(true);
+        }
+
+        if (nozzlePhysics != null)
+        {
+            nozzlePhysics.SetPressurized(false, 0f);
+        }
+
+        if (grabFeedbackParticles == null)
+        {
+            Transform sparklesTr = transform.Find("GrabSparklesVFX");
+            if (sparklesTr != null)
+            {
+                grabFeedbackParticles = sparklesTr.GetComponent<ParticleSystem>();
+            }
+        }
+
+        if (grabFeedbackParticles != null)
+        {
+            var grabMain = grabFeedbackParticles.main;
+            grabMain.playOnAwake = false;
+            grabFeedbackParticles.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+        }
+
         if (smokeParticles == null)
         {
-            smokeParticles = GetComponentInChildren<ParticleSystem>(true);
+            var particleSystems = GetComponentsInChildren<ParticleSystem>(true);
+            foreach (var ps in particleSystems)
+            {
+                if (ps != grabFeedbackParticles)
+                {
+                    smokeParticles = ps;
+                    break;
+                }
+            }
         }
 
         if (sprayTrigger == null)
@@ -290,6 +361,13 @@ public class ExtinguisherController : MonoBehaviour
         {
             sprayAudioSource.Stop();
         }
+
+        StopGrabFeedbackParticles();
+
+        if (nozzlePhysics != null)
+        {
+            nozzlePhysics.SetPressurized(false, 0f);
+        }
     }
 
     private void Update()
@@ -298,20 +376,33 @@ public class ExtinguisherController : MonoBehaviour
         {
             if (currentChemical > 0f)
             {
-                currentChemical -= consumptionRate * Time.deltaTime;
-                if (currentChemical <= 0f)
+                if (nozzlePhysics != null)
                 {
-                    currentChemical = 0f;
-                    UpdateSprayForce();
-                    UpdateHudVisuals();
-                    StopSpraying();
-                    Debug.Log("[ExtinguisherController] ¡El químico del extintor se ha agotado por completo! Sonido y partículas detenidos.");
+                    nozzlePhysics.SetPressurized(true, CurrentSprayForceMultiplier);
                 }
-                else
+
+                if (!sprayOutputActive && (nozzlePhysics == null || nozzlePhysics.IsNozzleReadyToSpray))
                 {
-                    UpdateSprayForce();
-                    UpdateHudVisuals();
-                    MaintainSeamlessSprayAudioLoop();
+                    ActivateSprayOutput();
+                }
+
+                if (sprayOutputActive)
+                {
+                    currentChemical -= consumptionRate * Time.deltaTime;
+                    if (currentChemical <= 0f)
+                    {
+                        currentChemical = 0f;
+                        UpdateSprayForce();
+                        UpdateHudVisuals();
+                        StopSpraying();
+                        Debug.Log("[ExtinguisherController] ¡El químico del extintor se ha agotado por completo! Sonido y partículas detenidos.");
+                    }
+                    else
+                    {
+                        UpdateSprayForce();
+                        UpdateHudVisuals();
+                        MaintainSeamlessSprayAudioLoop();
+                    }
                 }
             }
             else
@@ -319,9 +410,17 @@ public class ExtinguisherController : MonoBehaviour
                 StopSpraying();
             }
         }
-        else if (sprayAudioSource != null && sprayAudioSource.isPlaying)
+        else
         {
-            sprayAudioSource.Stop();
+            if (nozzlePhysics != null && nozzlePhysics.IsPressurized)
+            {
+                nozzlePhysics.SetPressurized(false, 0f);
+            }
+
+            if (sprayAudioSource != null && sprayAudioSource.isPlaying)
+            {
+                sprayAudioSource.Stop();
+            }
         }
 
         UpdateHudVisibility();
@@ -666,6 +765,29 @@ public class ExtinguisherController : MonoBehaviour
         isSpraying = true;
         UpdateSprayForce();
 
+        if (nozzlePhysics != null)
+        {
+            nozzlePhysics.SetPressurized(true, CurrentSprayForceMultiplier);
+        }
+
+        if (nozzlePhysics == null || nozzlePhysics.IsNozzleReadyToSpray)
+        {
+            ActivateSprayOutput();
+        }
+
+        UpdateHudVisibility();
+    }
+
+    private void ActivateSprayOutput()
+    {
+        if (!isSpraying || IsDepleted || smokeParticles == null)
+        {
+            return;
+        }
+
+        sprayOutputActive = true;
+        UpdateSprayForce();
+
         if (!smokeParticles.isPlaying)
         {
             smokeParticles.Play();
@@ -690,17 +812,21 @@ public class ExtinguisherController : MonoBehaviour
                 sprayAudioSource.Play();
             }
         }
-
-        UpdateHudVisibility();
     }
 
     /// <summary>
-    /// Stops spraying pressurized smoke particles and stops the spray sound immediately.
+    /// Stops spraying pressurized smoke particles, stops the spray sound, and lets the nozzle fall back with physics.
     /// </summary>
     [ContextMenu("Stop Spraying")]
     public void StopSpraying()
     {
         isSpraying = false;
+        sprayOutputActive = false;
+
+        if (nozzlePhysics != null)
+        {
+            nozzlePhysics.SetPressurized(false, 0f);
+        }
 
         if (smokeParticles != null && smokeParticles.isPlaying)
         {
@@ -731,12 +857,61 @@ public class ExtinguisherController : MonoBehaviour
         UpdateHudVisuals();
     }
 
+    /// <summary>
+    /// Plays the yellow confirmation sparkle particles surrounding the extinguisher on grab.
+    /// </summary>
+    [ContextMenu("Test Grab Sparkles (Start)")]
+    public void StartGrabFeedbackParticles()
+    {
+        if (grabFeedbackParticles == null)
+        {
+            return;
+        }
+
+        var main = grabFeedbackParticles.main;
+        float maxLife = Mathf.Max(0.1f, grabParticlesMaxDuration);
+        main.startLifetime = new ParticleSystem.MinMaxCurve(maxLife * 0.55f, maxLife);
+
+        if (keepGrabParticlesWhileHeld)
+        {
+            main.loop = true;
+            if (!grabFeedbackParticles.isPlaying)
+            {
+                grabFeedbackParticles.Play(true);
+            }
+        }
+        else
+        {
+            main.loop = false;
+            main.duration = maxLife;
+            grabFeedbackParticles.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+        }
+
+        if (grabInitialBurstCount > 0)
+        {
+            grabFeedbackParticles.Emit(grabInitialBurstCount);
+        }
+    }
+
+    /// <summary>
+    /// Stops emitting the yellow confirmation sparkle particles when the extinguisher is released.
+    /// </summary>
+    [ContextMenu("Test Grab Sparkles (Stop)")]
+    public void StopGrabFeedbackParticles()
+    {
+        if (grabFeedbackParticles != null && grabFeedbackParticles.isPlaying)
+        {
+            grabFeedbackParticles.Stop(true, ParticleSystemStopBehavior.StopEmitting);
+        }
+    }
+
     #region XR Interaction Toolkit Event Overloads
     /// <summary>
     /// Invoked when the interactable is grabbed by an XR interactor.
     /// </summary>
     public void OnSelectEntered(SelectEnterEventArgs args)
     {
+        StartGrabFeedbackParticles();
         UpdateHudVisuals();
         UpdateHudVisibility();
     }
@@ -763,6 +938,10 @@ public class ExtinguisherController : MonoBehaviour
     public void OnSelectExited(SelectExitEventArgs args)
     {
         StopSpraying();
+        if (grabInteractable == null || !grabInteractable.isSelected)
+        {
+            StopGrabFeedbackParticles();
+        }
         UpdateHudVisibility();
     }
     #endregion
