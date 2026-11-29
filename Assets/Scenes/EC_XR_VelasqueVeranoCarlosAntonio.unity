@@ -15304,7 +15304,7 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0.5, y: 0.5}
   m_AnchorMax: {x: 0.5, y: 0.5}
-  m_AnchoredPosition: {x: 0, y: 1.4665605}
+  m_AnchoredPosition: {x: 0, y: 1.514765}
   m_SizeDelta: {x: 420, y: 340}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!223 &279162717
@@ -16154,7 +16154,7 @@ Light:
   serializedVersion: 13
   m_Type: 2
   m_Color: {r: 0.12, g: 1, b: 0.58, a: 1}
-  m_Intensity: 2.7686927
+  m_Intensity: 1.6876308
   m_Range: 5.5
   m_SpotAngle: 30
   m_InnerSpotAngle: 21.80208
@@ -31512,8 +31512,8 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0.5, y: 0.5}
   m_AnchorMax: {x: 0.5, y: 0.5}
-  m_AnchoredPosition: {x: 0, y: -52}
-  m_SizeDelta: {x: 585, y: 112}
+  m_AnchoredPosition: {x: 0, y: -54}
+  m_SizeDelta: {x: 610, y: 126}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &705096305
 MonoBehaviour:
@@ -31535,7 +31535,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: "EL SISTEMA DE VOZ PARA LLAMADO DE LOS SUPERVIVIENTES SIEMPRE ESTAR\xC1 ACTIVO. ESTO FUNCIONAR\xC1 UNA VEZ LAS LLAMAS HAYAN SIDO APAGADAS."
+  m_text: "EL SISTEMA DE VOZ PARA LLAMADO DE LOS SUPERVIVIENTES SIEMPRE ESTAR\xC1 ACTIVO. ESTO FUNCIONAR\xC1 UNA VEZ LAS LLAMAS HAYAN SIDO APAGADAS. ELLOS NOS SEGUIR\xC1N MEDIANTE UN \"VAMOS\" O \"S\xCDGANME\"."
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
   m_sharedMaterial: {fileID: 2180264, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
@@ -31562,8 +31562,8 @@ MonoBehaviour:
   m_faceColor:
     serializedVersion: 2
     rgba: 4294967295
-  m_fontSize: 22
-  m_fontSizeBase: 22
+  m_fontSize: 19.5
+  m_fontSizeBase: 19.5
   m_fontWeight: 400
   m_enableAutoSizing: 0
   m_fontSizeMin: 18
@@ -31575,7 +31575,7 @@ MonoBehaviour:
   m_characterSpacing: 0
   m_characterHorizontalScale: 1
   m_wordSpacing: 0
-  m_lineSpacing: 7
+  m_lineSpacing: 4
   m_lineSpacingMax: 0
   m_paragraphSpacing: 0
   m_charWidthMaxAdj: 0
@@ -41969,7 +41969,7 @@ RectTransform:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 939397204}
-  m_LocalRotation: {x: 0, y: 0, z: -0.6036329, w: 0.7972623}
+  m_LocalRotation: {x: 0, y: 0, z: -0.96541494, w: 0.26071805}
   m_LocalPosition: {x: 0, y: 0, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
@@ -77798,7 +77798,7 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0.5, y: 0.5}
   m_AnchorMax: {x: 0.5, y: 0.5}
-  m_AnchoredPosition: {x: 28, y: -27.559664}
+  m_AnchoredPosition: {x: 28, y: -16.236008}
   m_SizeDelta: {x: 82, y: 82}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &1865434941
@@ -79791,7 +79791,7 @@ RectTransform:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1942973922}
-  m_LocalRotation: {x: 0, y: 0, z: 0.9239163, w: 0.38259488}
+  m_LocalRotation: {x: 0, y: 0, z: 0.9954405, w: -0.09538522}
   m_LocalPosition: {x: 0, y: 0, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
