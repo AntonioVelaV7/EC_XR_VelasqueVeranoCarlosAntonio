@@ -1,8 +1,11 @@
 using TMPro;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.UI;
 using UnityEngine.XR.Interaction.Toolkit;
+using UnityEngine.XR.Interaction.Toolkit.Attachment;
 using UnityEngine.XR.Interaction.Toolkit.Interactables;
+using UnityEngine.XR.Interaction.Toolkit.Interactors;
 
 /// <summary>
 /// Controls the pressurized smoke/chemical spray emission, 3D spatial spray audio,
@@ -149,11 +152,11 @@ public class ExtinguisherController : MonoBehaviour
 
     [Tooltip("Local anchor point on the extinguisher where the HUD floats.")]
     [SerializeField]
-    private Vector3 hudLocalAnchor = new Vector3(0f, 0f, 0.47f);
+    private Vector3 hudLocalAnchor = new Vector3(0f, 0f, 0.42f);
 
     [Tooltip("Small offset in meters toward the camera to prevent clipping into nearby walls or the handle.")]
     [SerializeField]
-    private float hudCameraPullOffset = 0.15f;
+    private float hudCameraPullOffset = 0.03f;
 
     [Tooltip("Bar color when chemical charge is normal (> lowChemicalThreshold).")]
     [SerializeField]
@@ -176,6 +179,13 @@ public class ExtinguisherController : MonoBehaviour
     private Vector3 baseTriggerLocalScale = Vector3.one;
     private static Sprite fallbackWhiteSprite;
     private bool sprayOutputActive = false;
+    private float sprayActiveElapsed = 0f;
+    private bool isHeldTriggerSpraying = false;
+    private Rigidbody cachedRigidbody;
+    private BoxCollider floorGrabAssistCollider;
+    private GameObject cachedXrSimulatorObj;
+    private PlayerSmokeHealthHUD cachedPlayerHud;
+    private const float MaxNozzleLiftWaitSeconds = 0.12f;
 
     #region Properties
     public ParticleSystem SmokeParticles
@@ -239,6 +249,8 @@ public class ExtinguisherController : MonoBehaviour
 
     private void Awake()
     {
+        cachedRigidbody = GetComponent<Rigidbody>();
+
         if (grabInteractable == null)
         {
             grabInteractable = GetComponent<XRGrabInteractable>();
@@ -253,6 +265,8 @@ public class ExtinguisherController : MonoBehaviour
         {
             nozzlePhysics.SetPressurized(false, 0f);
         }
+
+        ConfigureReliableGrabAndPhysics();
 
         if (grabFeedbackParticles == null)
         {
@@ -339,13 +353,109 @@ public class ExtinguisherController : MonoBehaviour
         UpdateHudVisibility();
     }
 
-    private void OnEnable()
+    private void Start()
     {
+        if (Application.isPlaying)
+        {
+            IgnoreFloorGrabAssistEnvironmentCollisions();
+            SetFloorGrabAssistActive(grabInteractable == null || !grabInteractable.isSelected);
+        }
+    }
+
+    private void ConfigureReliableGrabAndPhysics()
+    {
+        if (cachedRigidbody != null)
+        {
+            cachedRigidbody.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+            cachedRigidbody.interpolation = RigidbodyInterpolation.Interpolate;
+            cachedRigidbody.linearDamping = Mathf.Max(0.25f, cachedRigidbody.linearDamping);
+            cachedRigidbody.angularDamping = Mathf.Max(1.85f, cachedRigidbody.angularDamping);
+        }
+
+        Transform assistTr = transform.Find("FloorGrabAssistCollider");
+        if (assistTr != null)
+        {
+            floorGrabAssistCollider = assistTr.GetComponent<BoxCollider>();
+        }
+
         if (grabInteractable != null)
         {
-            grabInteractable.selectEntered.AddListener(OnSelectEntered);
-            grabInteractable.selectExited.AddListener(OnSelectExited);
+            grabInteractable.farAttachMode = InteractableFarAttachMode.Near;
+            grabInteractable.useDynamicAttach = false;
+            grabInteractable.matchAttachPosition = true;
+            grabInteractable.matchAttachRotation = true;
+
+            for (int i = grabInteractable.colliders.Count - 1; i >= 0; i--)
+            {
+                if (grabInteractable.colliders[i] == null)
+                {
+                    grabInteractable.colliders.RemoveAt(i);
+                }
+            }
+
+            if (floorGrabAssistCollider != null && !grabInteractable.colliders.Contains(floorGrabAssistCollider))
+            {
+                grabInteractable.colliders.Add(floorGrabAssistCollider);
+            }
         }
+    }
+
+    private void IgnoreFloorGrabAssistEnvironmentCollisions()
+    {
+        if (floorGrabAssistCollider == null)
+        {
+            return;
+        }
+
+        Collider[] allSceneColliders = Object.FindObjectsByType<Collider>(FindObjectsInactive.Include);
+        for (int i = 0; i < allSceneColliders.Length; i++)
+        {
+            Collider other = allSceneColliders[i];
+            if (other == null || other == floorGrabAssistCollider || other.isTrigger)
+            {
+                continue;
+            }
+            Physics.IgnoreCollision(floorGrabAssistCollider, other, true);
+        }
+    }
+
+    private void SetFloorGrabAssistActive(bool active)
+    {
+        if (floorGrabAssistCollider != null && floorGrabAssistCollider.enabled != active)
+        {
+            floorGrabAssistCollider.enabled = active;
+        }
+    }
+
+    private void OnEnable()
+    {
+        if (Application.isPlaying)
+        {
+            ConfigureReliableGrabAndPhysics();
+            IgnoreFloorGrabAssistEnvironmentCollisions();
+        }
+
+        if (grabInteractable != null)
+        {
+            grabInteractable.selectEntered.RemoveListener(OnSelectEntered);
+            grabInteractable.selectEntered.AddListener(OnSelectEntered);
+            grabInteractable.selectExited.RemoveListener(OnSelectExited);
+            grabInteractable.selectExited.AddListener(OnSelectExited);
+
+            grabInteractable.activated.RemoveListener(OnActivated);
+            if (grabInteractable.activated.GetPersistentEventCount() == 0)
+            {
+                grabInteractable.activated.AddListener(OnActivated);
+            }
+
+            grabInteractable.deactivated.RemoveListener(OnDeactivated);
+            if (grabInteractable.deactivated.GetPersistentEventCount() == 0)
+            {
+                grabInteractable.deactivated.AddListener(OnDeactivated);
+            }
+        }
+
+        SetFloorGrabAssistActive(grabInteractable == null || !grabInteractable.isSelected);
         UpdateHudVisibility();
     }
 
@@ -355,7 +465,11 @@ public class ExtinguisherController : MonoBehaviour
         {
             grabInteractable.selectEntered.RemoveListener(OnSelectEntered);
             grabInteractable.selectExited.RemoveListener(OnSelectExited);
+            grabInteractable.activated.RemoveListener(OnActivated);
+            grabInteractable.deactivated.RemoveListener(OnDeactivated);
         }
+
+        isHeldTriggerSpraying = false;
 
         if (sprayAudioSource != null && sprayAudioSource.isPlaying)
         {
@@ -370,24 +484,139 @@ public class ExtinguisherController : MonoBehaviour
         }
     }
 
+    private void FixedUpdate()
+    {
+        if (!Application.isPlaying)
+        {
+            return;
+        }
+
+        // Safety recovery: prevent extinguisher from ever tunneling below the floor
+        bool isHeld = grabInteractable != null && grabInteractable.isSelected;
+        if (!isHeld && transform.position.y < -0.05f)
+        {
+            Vector3 safePos = transform.position;
+            safePos.y = 0.14f;
+            transform.position = safePos;
+            if (cachedRigidbody != null && !cachedRigidbody.isKinematic)
+            {
+                cachedRigidbody.linearVelocity = Vector3.zero;
+                cachedRigidbody.angularVelocity = Vector3.zero;
+            }
+        }
+    }
+
+    private void SyncHeldTriggerSprayState()
+    {
+        if (grabInteractable == null || !grabInteractable.isSelected)
+        {
+            if (isHeldTriggerSpraying)
+            {
+                isHeldTriggerSpraying = false;
+                if (isSpraying)
+                {
+                    StopSpraying();
+                }
+            }
+            return;
+        }
+
+        bool foundInputInteractor = false;
+        bool triggerPressed = false;
+        var selecting = grabInteractable.interactorsSelecting;
+        for (int i = 0; i < selecting.Count; i++)
+        {
+            if (selecting[i] is XRBaseInputInteractor inputInteractor && inputInteractor.activateInput != null)
+            {
+                foundInputInteractor = true;
+                if (inputInteractor.activateInput.ReadIsPerformed() || inputInteractor.activateInput.ReadValue() > 0.25f)
+                {
+                    triggerPressed = true;
+                    break;
+                }
+            }
+        }
+
+        // In XR Device Simulator on PC, if the player grabbed the extinguisher and released LeftShift/Space,
+        // XRDeviceSimulator stops forwarding Mouse Left Click to the controller's TriggerButton.
+        // Allow direct Mouse Left Click to spray while holding the extinguisher (unless an overlay panel is open).
+        if (!triggerPressed)
+        {
+            if (cachedXrSimulatorObj == null)
+            {
+                cachedXrSimulatorObj = GameObject.Find("XR Device Simulator");
+            }
+            if (cachedPlayerHud == null)
+            {
+                cachedPlayerHud = Object.FindAnyObjectByType<PlayerSmokeHealthHUD>();
+            }
+
+            bool simulatorActive = cachedXrSimulatorObj != null && cachedXrSimulatorObj.activeInHierarchy;
+            bool menuPanelOpen = cachedPlayerHud != null && (cachedPlayerHud.IsIntroActive || cachedPlayerHud.IsGameOver || cachedPlayerHud.IsVictory);
+            if (simulatorActive && !menuPanelOpen && Mouse.current != null && Mouse.current.leftButton.isPressed)
+            {
+                foundInputInteractor = true;
+                triggerPressed = true;
+            }
+        }
+
+        if (!foundInputInteractor)
+        {
+            return;
+        }
+
+        if (triggerPressed)
+        {
+            isHeldTriggerSpraying = true;
+            if (!isSpraying && !IsDepleted)
+            {
+                StartSpraying();
+            }
+        }
+        else if (isHeldTriggerSpraying)
+        {
+            isHeldTriggerSpraying = false;
+            if (isSpraying)
+            {
+                StopSpraying();
+            }
+        }
+    }
+
     private void Update()
     {
+        SyncHeldTriggerSprayState();
+
         if (isSpraying)
         {
             if (currentChemical > 0f)
             {
+                sprayActiveElapsed += Time.deltaTime;
+
                 if (nozzlePhysics != null)
                 {
                     nozzlePhysics.SetPressurized(true, CurrentSprayForceMultiplier);
                 }
 
-                if (!sprayOutputActive && (nozzlePhysics == null || nozzlePhysics.IsNozzleReadyToSpray))
+                if (!sprayOutputActive && (nozzlePhysics == null || nozzlePhysics.IsNozzleReadyToSpray || sprayActiveElapsed >= MaxNozzleLiftWaitSeconds))
                 {
                     ActivateSprayOutput();
                 }
 
                 if (sprayOutputActive)
                 {
+                    // Continuous emission watchdog so foam never silently stops while spraying
+                    if (smokeParticles != null)
+                    {
+                        var emission = smokeParticles.emission;
+                        if (!emission.enabled) emission.enabled = true;
+                        if (!smokeParticles.isPlaying) smokeParticles.Play(true);
+                    }
+                    if (sprayTrigger != null && !sprayTrigger.enabled)
+                    {
+                        sprayTrigger.enabled = true;
+                    }
+
                     currentChemical -= consumptionRate * Time.deltaTime;
                     if (currentChemical <= 0f)
                     {
@@ -762,7 +991,13 @@ public class ExtinguisherController : MonoBehaviour
             return;
         }
 
+        if (!isSpraying)
+        {
+            sprayActiveElapsed = 0f;
+        }
+
         isSpraying = true;
+        SetFloorGrabAssistActive(false);
         UpdateSprayForce();
 
         if (nozzlePhysics != null)
@@ -770,7 +1005,7 @@ public class ExtinguisherController : MonoBehaviour
             nozzlePhysics.SetPressurized(true, CurrentSprayForceMultiplier);
         }
 
-        if (nozzlePhysics == null || nozzlePhysics.IsNozzleReadyToSpray)
+        if (nozzlePhysics == null || nozzlePhysics.IsNozzleReadyToSpray || sprayActiveElapsed >= MaxNozzleLiftWaitSeconds)
         {
             ActivateSprayOutput();
         }
@@ -788,9 +1023,15 @@ public class ExtinguisherController : MonoBehaviour
         sprayOutputActive = true;
         UpdateSprayForce();
 
+        var emission = smokeParticles.emission;
+        if (!emission.enabled)
+        {
+            emission.enabled = true;
+        }
+
         if (!smokeParticles.isPlaying)
         {
-            smokeParticles.Play();
+            smokeParticles.Play(true);
         }
 
         if (sprayTrigger != null)
@@ -822,6 +1063,7 @@ public class ExtinguisherController : MonoBehaviour
     {
         isSpraying = false;
         sprayOutputActive = false;
+        sprayActiveElapsed = 0f;
 
         if (nozzlePhysics != null)
         {
@@ -843,6 +1085,8 @@ public class ExtinguisherController : MonoBehaviour
             sprayAudioSource.Stop();
         }
 
+        bool isHeld = grabInteractable != null && grabInteractable.isSelected;
+        SetFloorGrabAssistActive(!isHeld);
         UpdateHudVisibility();
     }
 
@@ -882,9 +1126,9 @@ public class ExtinguisherController : MonoBehaviour
         }
         else
         {
+            grabFeedbackParticles.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
             main.loop = false;
             main.duration = maxLife;
-            grabFeedbackParticles.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
         }
 
         if (grabInitialBurstCount > 0)
@@ -911,9 +1155,11 @@ public class ExtinguisherController : MonoBehaviour
     /// </summary>
     public void OnSelectEntered(SelectEnterEventArgs args)
     {
+        SetFloorGrabAssistActive(false);
         StartGrabFeedbackParticles();
         UpdateHudVisuals();
         UpdateHudVisibility();
+        SyncHeldTriggerSprayState();
     }
 
     /// <summary>
@@ -929,6 +1175,7 @@ public class ExtinguisherController : MonoBehaviour
     /// </summary>
     public void OnDeactivated(DeactivateEventArgs args)
     {
+        isHeldTriggerSpraying = false;
         StopSpraying();
     }
 
@@ -937,10 +1184,12 @@ public class ExtinguisherController : MonoBehaviour
     /// </summary>
     public void OnSelectExited(SelectExitEventArgs args)
     {
+        isHeldTriggerSpraying = false;
         StopSpraying();
         if (grabInteractable == null || !grabInteractable.isSelected)
         {
             StopGrabFeedbackParticles();
+            SetFloorGrabAssistActive(true);
         }
         UpdateHudVisibility();
     }
