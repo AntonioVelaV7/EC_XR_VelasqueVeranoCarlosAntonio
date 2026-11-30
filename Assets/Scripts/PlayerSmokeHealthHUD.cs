@@ -448,6 +448,16 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
     private Image[][] timerDigitSegments;
     private Image[] timerPunctuationImages;
     private int lastDisplayedCentiseconds = -1;
+    private readonly int[] cachedTimerDigits = new int[6];
+    private int lastDisplayedOxygenPct = -1;
+    private int lastDisplayedOxygenState = -1;
+    private bool referencesResolved = false;
+    private RectTransform cachedHudCanvasRect;
+    private RectTransform cachedTimerHudCanvasRect;
+    private EmergencyExitDoor cachedEmergencyDoor;
+    private Renderer[] cachedExteriorCityRenderers;
+    private bool exteriorVisibilityInitialized = false;
+    private bool lastExteriorVisibleState = true;
 
     public float MaxOxygen => maxOxygen;
     public float CurrentOxygen => currentOxygen;
@@ -500,6 +510,8 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
         lastRestartRealtime = -10f;
         lastIntroActionRealtime = -10f;
         initialTransformsCached = false;
+        // Always discover all ExtinguishableFire instances in the scene at Play Mode start,
+        // even if the Inspector's serialized officeFires array only listed a subset of fires.
         officeFires = Object.FindObjectsByType<ExtinguishableFire>(FindObjectsInactive.Include);
         currentOxygen = maxOxygen;
         isGameOver = false;
@@ -536,6 +548,9 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
     private void OnDisable()
     {
         UnbindRetryEvents();
+        SetExteriorCityVisible(true, true);
+        if (outdoorDaylightSun != null) outdoorDaylightSun.enabled = true;
+        if (outdoorDaylightSkyFill != null) outdoorDaylightSkyFill.enabled = true;
     }
 
     private void OnValidate()
@@ -1609,7 +1624,12 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
             smokeDetectorAlarm.RestartAlarm();
         }
 
-        officeFires = Object.FindObjectsByType<ExtinguishableFire>(FindObjectsInactive.Include);
+        if (officeFires == null || officeFires.Length < ExtinguishableFire.RegisteredFires.Count)
+        {
+            officeFires = Object.FindObjectsByType<ExtinguishableFire>(FindObjectsInactive.Include);
+        }
+
+        ExtinguishableFire.ResetAllFires();
         if (officeFires != null)
         {
             foreach (var fire in officeFires)
@@ -2054,6 +2074,11 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
 
     private void EnsureReferences()
     {
+        if (Application.isPlaying && referencesResolved && playerCamera != null)
+        {
+            return;
+        }
+
         if (playerCamera == null)
         {
             playerCamera = Camera.main;
@@ -2139,7 +2164,7 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
             officeSmokeBounds = officeSmokeRoot.GetComponent<BoxCollider>();
         }
 
-        if (officeFires == null || officeFires.Length == 0)
+        if (officeFires == null || officeFires.Length == 0 || officeFires.Length < ExtinguishableFire.RegisteredFires.Count)
         {
             officeFires = Object.FindObjectsByType<ExtinguishableFire>(FindObjectsInactive.Include);
         }
@@ -2327,6 +2352,40 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
             {
                 introStartXrInteractable = introStartButton.GetComponent<XRSimpleInteractable>();
             }
+        }
+
+        if (hudCanvas != null && cachedHudCanvasRect == null)
+        {
+            cachedHudCanvasRect = hudCanvas.GetComponent<RectTransform>();
+        }
+
+        if (timerHudCanvas != null && cachedTimerHudCanvasRect == null)
+        {
+            cachedTimerHudCanvasRect = timerHudCanvas.GetComponent<RectTransform>();
+        }
+
+        if (cachedEmergencyDoor == null)
+        {
+            cachedEmergencyDoor = Object.FindAnyObjectByType<EmergencyExitDoor>();
+        }
+
+        if (exteriorCityRoot != null && (cachedExteriorCityRenderers == null || cachedExteriorCityRenderers.Length == 0))
+        {
+            Renderer[] allExt = exteriorCityRoot.GetComponentsInChildren<Renderer>(true);
+            var filtered = new List<Renderer>(allExt.Length);
+            for (int i = 0; i < allExt.Length; i++)
+            {
+                if (allExt[i] != null && allExt[i].GetComponentInParent<EvacuationGoalZone>() == null)
+                {
+                    filtered.Add(allExt[i]);
+                }
+            }
+            cachedExteriorCityRenderers = filtered.ToArray();
+        }
+
+        if (Application.isPlaying && playerCamera != null)
+        {
+            referencesResolved = true;
         }
     }
 
@@ -2570,17 +2629,28 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
             RenderSettings.fog = false;
         }
 
-        // Permanent bright daytime lighting on Rendering Layer 2 (Entorno_Ciudad_Exterior)
+        // Portal occlusion optimization: while inside the windowless enclosed office with the Emergency Exit Door closed,
+        // skip rendering the 400+ outdoor city meshes and outdoor sun shadow cascades behind solid walls.
+        // Instantly re-enables on the exact frame the Emergency Exit Door begins opening (IsOpen == true).
+        bool shouldRenderExterior = !Application.isPlaying
+            || !isPlayerInSmokeZone
+            || isVictory
+            || cachedEmergencyDoor == null
+            || cachedEmergencyDoor.IsOpen;
+
+        SetExteriorCityVisible(shouldRenderExterior, immediate);
+
+        // Permanent bright daytime lighting on Rendering Layer 2 (Entorno_Ciudad_Exterior) when exterior is visible
         if (outdoorDaylightSun != null)
         {
-            if (!outdoorDaylightSun.enabled) outdoorDaylightSun.enabled = true;
-            outdoorDaylightSun.intensity = exteriorSunIntensity;
+            if (outdoorDaylightSun.enabled != shouldRenderExterior) outdoorDaylightSun.enabled = shouldRenderExterior;
+            if (shouldRenderExterior) outdoorDaylightSun.intensity = exteriorSunIntensity;
         }
 
         if (outdoorDaylightSkyFill != null)
         {
-            if (!outdoorDaylightSkyFill.enabled) outdoorDaylightSkyFill.enabled = true;
-            outdoorDaylightSkyFill.intensity = exteriorSkyFillIntensity;
+            if (outdoorDaylightSkyFill.enabled != shouldRenderExterior) outdoorDaylightSkyFill.enabled = shouldRenderExterior;
+            if (shouldRenderExterior) outdoorDaylightSkyFill.intensity = exteriorSkyFillIntensity;
         }
 
         if (isPlayerInSmokeZone)
@@ -2619,6 +2689,31 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
         }
     }
 
+    private void SetExteriorCityVisible(bool visible, bool force)
+    {
+        if (!force && exteriorVisibilityInitialized && lastExteriorVisibleState == visible)
+        {
+            return;
+        }
+
+        if (cachedExteriorCityRenderers == null || cachedExteriorCityRenderers.Length == 0)
+        {
+            return;
+        }
+
+        exteriorVisibilityInitialized = true;
+        lastExteriorVisibleState = visible;
+
+        for (int i = 0; i < cachedExteriorCityRenderers.Length; i++)
+        {
+            Renderer r = cachedExteriorCityRenderers[i];
+            if (r != null && r.enabled != visible)
+            {
+                r.enabled = visible;
+            }
+        }
+    }
+
     /// <summary>
     /// Pins the World Space Canvases (top-left Life/Oxygen bar and top-right Evacuation Stopwatch)
     /// to the player's camera view.
@@ -2632,10 +2727,10 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
 
         if (hudCanvas != null)
         {
-            RectTransform rt = hudCanvas.GetComponent<RectTransform>();
-            if (rt != null)
+            if (cachedHudCanvasRect == null) cachedHudCanvasRect = hudCanvas.GetComponent<RectTransform>();
+            if (cachedHudCanvasRect != null)
             {
-                rt.pivot = new Vector2(0f, 1f);
+                cachedHudCanvasRect.pivot = new Vector2(0f, 1f);
             }
 
             Vector3 targetWorldPos = playerCamera.ViewportToWorldPoint(new Vector3(viewportX, viewportY, hudDistance));
@@ -2645,10 +2740,10 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
 
         if (timerHudCanvas != null)
         {
-            RectTransform trt = timerHudCanvas.GetComponent<RectTransform>();
-            if (trt != null)
+            if (cachedTimerHudCanvasRect == null) cachedTimerHudCanvasRect = timerHudCanvas.GetComponent<RectTransform>();
+            if (cachedTimerHudCanvasRect != null)
             {
-                trt.pivot = new Vector2(1f, 1f);
+                cachedTimerHudCanvasRect.pivot = new Vector2(1f, 1f);
             }
 
             Vector3 timerWorldPos = playerCamera.ViewportToWorldPoint(new Vector3(timerViewportX, timerViewportY, hudDistance));
@@ -2923,15 +3018,12 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
         int seconds = totalSeconds % 60;
         int minutes = Mathf.Min(99, totalSeconds / 60);
 
-        int[] digits = new int[6]
-        {
-            minutes / 10,
-            minutes % 10,
-            seconds / 10,
-            seconds % 10,
-            centiseconds / 10,
-            centiseconds % 10
-        };
+        cachedTimerDigits[0] = minutes / 10;
+        cachedTimerDigits[1] = minutes % 10;
+        cachedTimerDigits[2] = seconds / 10;
+        cachedTimerDigits[3] = seconds % 10;
+        cachedTimerDigits[4] = centiseconds / 10;
+        cachedTimerDigits[5] = centiseconds % 10;
 
         if (timerDigitSegments != null)
         {
@@ -2939,7 +3031,7 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
             {
                 Image[] segs = timerDigitSegments[d];
                 if (segs == null) continue;
-                byte mask = SevenSegmentDigitMasks[Mathf.Clamp(digits[d], 0, 9)];
+                byte mask = SevenSegmentDigitMasks[Mathf.Clamp(cachedTimerDigits[d], 0, 9)];
                 for (int s = 0; s < 7; s++)
                 {
                     if (segs[s] != null)
@@ -3001,25 +3093,37 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
         if (oxygenStatusText != null)
         {
             int pct = Mathf.CeilToInt(ratio * 100f);
-            if (ratio <= 0f)
+            int state = ratio <= 0f
+                ? 0
+                : (currentSmokeIntensity <= 0.001f
+                    ? 1
+                    : (!isPlayerInSmokeZone
+                        ? 2
+                        : (ratio <= 0.25f ? 3 : 4)));
+
+            if (!Application.isPlaying || pct != lastDisplayedOxygenPct || state != lastDisplayedOxygenState)
             {
-                oxygenStatusText.text = "¡SIN OXÍGENO! 0%";
-            }
-            else if (currentSmokeIntensity <= 0.001f)
-            {
-                oxygenStatusText.text = string.Format("HUMO DISIPADO · VIDA {0}%", pct);
-            }
-            else if (!isPlayerInSmokeZone)
-            {
-                oxygenStatusText.text = string.Format("FUERA DE OFICINA · VIDA {0}%", pct);
-            }
-            else if (ratio <= 0.25f)
-            {
-                oxygenStatusText.text = string.Format("¡ASFIXIA POR HUMO! {0}%", pct);
-            }
-            else
-            {
-                oxygenStatusText.text = string.Format("VIDA / OXÍGENO {0}%", pct);
+                lastDisplayedOxygenPct = pct;
+                lastDisplayedOxygenState = state;
+
+                switch (state)
+                {
+                    case 0:
+                        oxygenStatusText.text = "¡SIN OXÍGENO! 0%";
+                        break;
+                    case 1:
+                        oxygenStatusText.text = string.Format("HUMO DISIPADO · VIDA {0}%", pct);
+                        break;
+                    case 2:
+                        oxygenStatusText.text = string.Format("FUERA DE OFICINA · VIDA {0}%", pct);
+                        break;
+                    case 3:
+                        oxygenStatusText.text = string.Format("¡ASFIXIA POR HUMO! {0}%", pct);
+                        break;
+                    default:
+                        oxygenStatusText.text = string.Format("VIDA / OXÍGENO {0}%", pct);
+                        break;
+                }
             }
         }
     }

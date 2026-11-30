@@ -50,6 +50,10 @@ public class ExtinguishableFire : MonoBehaviour
     private Vector3 initialScale;
     private readonly Dictionary<ParticleSystem, float> initialEmissionRates = new Dictionary<ParticleSystem, float>();
     private readonly Dictionary<AudioSource, float> initialAudioVolumes = new Dictionary<AudioSource, float>();
+    private Collider[] cachedAllColliders;
+
+    private static readonly List<ExtinguishableFire> AllFires = new List<ExtinguishableFire>();
+    public static IReadOnlyList<ExtinguishableFire> RegisteredFires => AllFires;
 
     #region Properties
     public float MaxHealth
@@ -86,7 +90,24 @@ public class ExtinguishableFire : MonoBehaviour
 
     private void Awake()
     {
+        if (!AllFires.Contains(this))
+        {
+            AllFires.Add(this);
+        }
         EnsureInitialized();
+    }
+
+    private void OnEnable()
+    {
+        if (!AllFires.Contains(this))
+        {
+            AllFires.Add(this);
+        }
+    }
+
+    private void OnDestroy()
+    {
+        AllFires.Remove(this);
     }
 
     private void Update()
@@ -393,11 +414,13 @@ public class ExtinguishableFire : MonoBehaviour
             {
                 if (ps != null)
                 {
+                    var emission = ps.emission;
+                    emission.enabled = true;
                     if (initialEmissionRates.TryGetValue(ps, out float baseRate))
                     {
-                        var emission = ps.emission;
                         emission.rateOverTimeMultiplier = baseRate;
                     }
+                    ps.Clear(true);
                     ps.Play(true);
                 }
             }
@@ -420,10 +443,36 @@ public class ExtinguishableFire : MonoBehaviour
             }
         }
 
-        var allColliders = GetComponentsInChildren<Collider>(true);
-        foreach (var col in allColliders)
+        if (cachedAllColliders == null || cachedAllColliders.Length == 0)
         {
-            col.enabled = true;
+            cachedAllColliders = GetComponentsInChildren<Collider>(true);
+        }
+
+        foreach (var col in cachedAllColliders)
+        {
+            if (col != null)
+            {
+                col.enabled = true;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Resets every registered ExtinguishableFire in the scene back to full intensity without FindObjectsByType allocations.
+    /// </summary>
+    public static void ResetAllFires()
+    {
+        for (int i = 0; i < AllFires.Count; i++)
+        {
+            ExtinguishableFire fire = AllFires[i];
+            if (fire != null)
+            {
+                if (!fire.gameObject.activeSelf)
+                {
+                    fire.gameObject.SetActive(true);
+                }
+                fire.ResetFire();
+            }
         }
     }
 }

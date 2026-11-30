@@ -118,6 +118,13 @@ public class EvacuationNPCController : MonoBehaviour
     }
 
     private static readonly List<EvacuationNPCController> AllNPCs = new List<EvacuationNPCController>();
+    private static readonly RaycastHit[] SharedRayHits = new RaycastHit[32];
+    private static readonly float[] SlideFallbackAngles = new float[] { 28f, -28f, 55f, -55f, 82f, -82f, 110f, -110f };
+    private static readonly float[] SteerCandidateAngles = new float[] { 28f, -28f, 55f, -55f, 85f, -85f };
+
+    private Vector2 lastFloorSampleXZ = new Vector2(float.MinValue, float.MinValue);
+    private float cachedFloorY = 0f;
+    private bool hasCachedFloorY = false;
 
     // Meeting room doorway waypoints (separator wall is at X = 2.28, clear open doorway is at Z = -4.98)
     private static readonly Vector3 MeetingRoomDoorInsideWaypoint = new Vector3(3.35f, 0.056f, -4.98f);
@@ -368,6 +375,7 @@ public class EvacuationNPCController : MonoBehaviour
         transform.rotation = initialWorldRotation;
         currentTargetPosition = initialWorldPosition;
         smoothedMoveDir = transform.forward;
+        hasCachedFloorY = false;
 
         RestoreAllBonesToRest();
     }
@@ -377,6 +385,18 @@ public class EvacuationNPCController : MonoBehaviour
     /// </summary>
     public static void ResetAllNPCs()
     {
+        if (AllNPCs.Count > 0)
+        {
+            for (int i = 0; i < AllNPCs.Count; i++)
+            {
+                if (AllNPCs[i] != null)
+                {
+                    AllNPCs[i].ResetToInitialPose();
+                }
+            }
+            return;
+        }
+
         var npcs = FindObjectsByType<EvacuationNPCController>(FindObjectsInactive.Include);
         foreach (var npc in npcs)
         {
@@ -502,10 +522,9 @@ public class EvacuationNPCController : MonoBehaviour
             {
                 // Try sliding around the obstacle rather than freezing in place
                 bool foundSlide = false;
-                float[] slideAngles = new float[] { 28f, -28f, 55f, -55f, 82f, -82f, 110f, -110f };
-                for (int i = 0; i < slideAngles.Length; i++)
+                for (int i = 0; i < SlideFallbackAngles.Length; i++)
                 {
-                    Vector3 altDir = Quaternion.Euler(0f, slideAngles[i], 0f) * desiredDir;
+                    Vector3 altDir = Quaternion.Euler(0f, SlideFallbackAngles[i], 0f) * desiredDir;
                     if (!IsDirectionBlocked(waistOrigin, altDir, stepDist + 0.30f))
                     {
                         moveDir = altDir.normalized;
@@ -710,10 +729,9 @@ public class EvacuationNPCController : MonoBehaviour
         Vector3 rayOrigin = transform.position + Vector3.up * 0.85f;
         if (IsDirectionBlocked(rayOrigin, desiredDir, obstacleAvoidDistance))
         {
-            float[] candidateAngles = new float[] { 28f, -28f, 55f, -55f, 85f, -85f };
-            for (int i = 0; i < candidateAngles.Length; i++)
+            for (int i = 0; i < SteerCandidateAngles.Length; i++)
             {
-                Vector3 testDir = Quaternion.Euler(0f, candidateAngles[i], 0f) * desiredDir;
+                Vector3 testDir = Quaternion.Euler(0f, SteerCandidateAngles[i], 0f) * desiredDir;
                 if (!IsDirectionBlocked(rayOrigin, testDir, obstacleAvoidDistance * 0.88f))
                 {
                     steer = Vector3.Lerp(steer, testDir, 0.78f);
@@ -728,67 +746,81 @@ public class EvacuationNPCController : MonoBehaviour
 
     private bool IsDirectionBlocked(Vector3 origin, Vector3 dir, float distance)
     {
-        RaycastHit[] hits = Physics.SphereCastAll(origin, 0.20f, dir, distance, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
-        for (int i = 0; i < hits.Length; i++)
+        int hitCount = Physics.SphereCastNonAlloc(
+            origin,
+            0.20f,
+            dir,
+            SharedRayHits,
+            distance,
+            Physics.DefaultRaycastLayers,
+            QueryTriggerInteraction.Ignore);
+
+        for (int i = 0; i < hitCount; i++)
         {
-            Collider col = hits[i].collider;
+            Collider col = SharedRayHits[i].collider;
             if (col == null || col.isTrigger || col == capsuleCol || col.transform.IsChildOf(transform))
             {
                 continue;
             }
 
             // Ignore floors
-            if (hits[i].normal.y > 0.65f)
+            if (SharedRayHits[i].normal.y > 0.65f)
             {
                 continue;
             }
 
-            // Ignore fire particle receiver hitboxes, player CharacterController, held extinguisher, UI, and other NPCs
-            if (col.gameObject.name.Contains("ParticleHitReceiver")
-                || col.GetComponent<ParticleCollisionForwarder>() != null
-                || col.GetComponentInParent<ExtinguishableFire>() != null
-                || col.GetComponentInParent<CharacterController>() != null
-                || col.GetComponentInParent<ExtinguisherController>() != null
-                || col.GetComponentInParent<Canvas>() != null
-                || col.GetComponentInParent<EvacuationNPCController>() != null)
+            if (EvacuationNPCGroupManager.IsSolidNPCObstacle(col))
             {
-                continue;
+                return true;
             }
-
-            EmergencyExitDoor exitDoor = col.GetComponentInParent<EmergencyExitDoor>();
-            if (exitDoor != null && exitDoor.IsOpen)
-            {
-                continue;
-            }
-
-            return true;
         }
         return false;
     }
 
     private bool TrySampleFloorY(Vector3 worldPos, out float floorY)
     {
+        float dx = Mathf.Abs(worldPos.x - lastFloorSampleXZ.x);
+        float dz = Mathf.Abs(worldPos.z - lastFloorSampleXZ.y);
+        if (hasCachedFloorY && (dx + dz) < 0.22f)
+        {
+            floorY = cachedFloorY;
+            return true;
+        }
+
         float maxAllowedFloorY = Mathf.Min(0.45f, worldPos.y + 0.25f);
         Vector3 origin = new Vector3(worldPos.x, maxAllowedFloorY + 0.35f, worldPos.z);
-        RaycastHit[] hits = Physics.RaycastAll(origin, Vector3.down, 2.0f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+        int hitCount = Physics.RaycastNonAlloc(
+            origin,
+            Vector3.down,
+            SharedRayHits,
+            2.0f,
+            Physics.DefaultRaycastLayers,
+            QueryTriggerInteraction.Ignore);
+
         float bestY = float.NegativeInfinity;
         bool found = false;
 
-        for (int i = 0; i < hits.Length; i++)
+        for (int i = 0; i < hitCount; i++)
         {
-            Collider c = hits[i].collider;
+            Collider c = SharedRayHits[i].collider;
             if (c == null || c.isTrigger || c == capsuleCol || c.transform.IsChildOf(transform))
             {
                 continue;
             }
-            if (hits[i].normal.y > 0.7f && hits[i].point.y <= maxAllowedFloorY && hits[i].point.y > bestY)
+            if (SharedRayHits[i].normal.y > 0.7f && SharedRayHits[i].point.y <= maxAllowedFloorY && SharedRayHits[i].point.y > bestY)
             {
-                bestY = hits[i].point.y;
+                bestY = SharedRayHits[i].point.y;
                 found = true;
             }
         }
 
         floorY = found ? bestY : 0f;
+        if (found)
+        {
+            lastFloorSampleXZ = new Vector2(worldPos.x, worldPos.z);
+            cachedFloorY = bestY;
+            hasCachedFloorY = true;
+        }
         return found;
     }
 

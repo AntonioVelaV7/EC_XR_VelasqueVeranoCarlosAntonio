@@ -42,8 +42,10 @@ public class EvacuationNPCGroupManager : MonoBehaviour
     [SerializeField]
     private bool hasGroupReachedSafeZone = false;
 
-    private readonly List<Vector3> playerTrail = new List<Vector3>(96);
+    private readonly List<Vector3> playerTrail = new List<Vector3>(144);
     private Camera playerCamera;
+    private static readonly RaycastHit[] SharedSphereCastHits = new RaycastHit[32];
+    private static readonly Dictionary<Collider, byte> ObstacleColliderCache = new Dictionary<Collider, byte>(256); // 1 = ignore, 2 = solid obstacle, 3 = emergency door
 
     public static EvacuationNPCGroupManager Instance { get; private set; }
 
@@ -90,7 +92,29 @@ public class EvacuationNPCGroupManager : MonoBehaviour
             npcControllers = new List<EvacuationNPCController>();
         }
 
-        npcControllers.RemoveAll(n => n == null);
+        bool hasNull = false;
+        for (int i = 0; i < npcControllers.Count; i++)
+        {
+            if (npcControllers[i] == null)
+            {
+                hasNull = true;
+                break;
+            }
+        }
+
+        if (!hasNull && npcControllers.Count > 0 && Application.isPlaying)
+        {
+            return;
+        }
+
+        for (int i = npcControllers.Count - 1; i >= 0; i--)
+        {
+            if (npcControllers[i] == null)
+            {
+                npcControllers.RemoveAt(i);
+            }
+        }
+
         if (npcControllers.Count == 0)
         {
             var found = GetComponentsInChildren<EvacuationNPCController>(true);
@@ -199,7 +223,9 @@ public class EvacuationNPCGroupManager : MonoBehaviour
 
         // Advance from maxIdx down to closestIdx+1 looking for the furthest visible breadcrumb ahead on the trail
         int chosenIdx = Mathf.Min(maxIdx, closestIdx + 2);
-        for (int i = maxIdx; i >= closestIdx; i--)
+        int span = maxIdx - closestIdx;
+        int step = span > 12 ? 3 : (span > 5 ? 2 : 1);
+        for (int i = maxIdx; i >= closestIdx; i -= step)
         {
             Vector3 candidate = new Vector3(playerTrail[i].x, npcWorldPos.y, playerTrail[i].z);
             if (!HasObstacleBetween(npcWorldPos, candidate))
@@ -214,6 +240,47 @@ public class EvacuationNPCGroupManager : MonoBehaviour
         return true;
     }
 
+    public static bool IsSolidNPCObstacle(Collider col)
+    {
+        if (col == null || col.isTrigger)
+        {
+            return false;
+        }
+
+        if (ObstacleColliderCache.TryGetValue(col, out byte cachedState))
+        {
+            if (cachedState == 1) return false;
+            if (cachedState == 2) return true;
+            if (cachedState == 3)
+            {
+                EmergencyExitDoor door = col.GetComponentInParent<EmergencyExitDoor>();
+                return door == null || !door.IsOpen;
+            }
+        }
+
+        if (col.gameObject.name.Contains("ParticleHitReceiver")
+            || col.GetComponent<ParticleCollisionForwarder>() != null
+            || col.GetComponentInParent<ExtinguishableFire>() != null
+            || col.GetComponentInParent<CharacterController>() != null
+            || col.GetComponentInParent<ExtinguisherController>() != null
+            || col.GetComponentInParent<Canvas>() != null
+            || col.GetComponentInParent<EvacuationNPCController>() != null)
+        {
+            ObstacleColliderCache[col] = 1;
+            return false;
+        }
+
+        EmergencyExitDoor exitDoor = col.GetComponentInParent<EmergencyExitDoor>();
+        if (exitDoor != null)
+        {
+            ObstacleColliderCache[col] = 3;
+            return !exitDoor.IsOpen;
+        }
+
+        ObstacleColliderCache[col] = 2;
+        return true;
+    }
+
     private static bool HasObstacleBetween(Vector3 fromWorld, Vector3 toWorld)
     {
         Vector3 a = new Vector3(fromWorld.x, fromWorld.y + 0.85f, fromWorld.z);
@@ -225,30 +292,26 @@ public class EvacuationNPCGroupManager : MonoBehaviour
             return false;
         }
 
-        RaycastHit[] hits = Physics.SphereCastAll(a, 0.18f, diff / dist, dist - 0.10f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
-        for (int i = 0; i < hits.Length; i++)
+        int hitCount = Physics.SphereCastNonAlloc(
+            a,
+            0.18f,
+            diff / dist,
+            SharedSphereCastHits,
+            dist - 0.10f,
+            Physics.DefaultRaycastLayers,
+            QueryTriggerInteraction.Ignore);
+
+        for (int i = 0; i < hitCount; i++)
         {
-            Collider col = hits[i].collider;
-            if (col == null || col.isTrigger || hits[i].normal.y > 0.65f)
+            if (SharedSphereCastHits[i].normal.y > 0.65f)
             {
                 continue;
             }
-            if (col.gameObject.name.Contains("ParticleHitReceiver")
-                || col.GetComponent<ParticleCollisionForwarder>() != null
-                || col.GetComponentInParent<ExtinguishableFire>() != null
-                || col.GetComponentInParent<CharacterController>() != null
-                || col.GetComponentInParent<ExtinguisherController>() != null
-                || col.GetComponentInParent<Canvas>() != null
-                || col.GetComponentInParent<EvacuationNPCController>() != null)
+
+            if (IsSolidNPCObstacle(SharedSphereCastHits[i].collider))
             {
-                continue;
+                return true;
             }
-            EmergencyExitDoor exitDoor = col.GetComponentInParent<EmergencyExitDoor>();
-            if (exitDoor != null && exitDoor.IsOpen)
-            {
-                continue;
-            }
-            return true;
         }
 
         return false;

@@ -450,6 +450,18 @@ public class EvacuationDebrisItem : MonoBehaviour
     /// </summary>
     public static void ResetAllDebrisItems()
     {
+        if (AllDebrisItems.Count > 0)
+        {
+            for (int i = 0; i < AllDebrisItems.Count; i++)
+            {
+                if (AllDebrisItems[i] != null)
+                {
+                    AllDebrisItems[i].ResetToInitialPose();
+                }
+            }
+            return;
+        }
+
         EvacuationDebrisItem[] items = Object.FindObjectsByType<EvacuationDebrisItem>(FindObjectsInactive.Include);
         if (items == null) return;
 
