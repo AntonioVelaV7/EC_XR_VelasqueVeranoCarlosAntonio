@@ -15304,7 +15304,7 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0.5, y: 0.5}
   m_AnchorMax: {x: 0.5, y: 0.5}
-  m_AnchoredPosition: {x: 0, y: 1.6003879}
+  m_AnchoredPosition: {x: 0, y: 1.6020867}
   m_SizeDelta: {x: 420, y: 340}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!223 &279162717
@@ -16154,7 +16154,7 @@ Light:
   serializedVersion: 13
   m_Type: 2
   m_Color: {r: 0.12, g: 1, b: 0.58, a: 1}
-  m_Intensity: 1.6092259
+  m_Intensity: 2.6631296
   m_Range: 5.5
   m_SpotAngle: 30
   m_InnerSpotAngle: 21.80208
@@ -39936,6 +39936,8 @@ MonoBehaviour:
   - vengan
   enableKeyboardBackupKey: 1
   backupTestKey: 36
+  enableVRControllerButton: 1
+  enableControllerHaptics: 1
   isMicrophoneListening: 0
   lastRecognizedPhrase: 
 --- !u!1 &852647784
@@ -41934,7 +41936,7 @@ RectTransform:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 939397204}
-  m_LocalRotation: {x: 0, y: 0, z: 0.99332434, w: 0.115355484}
+  m_LocalRotation: {x: 0, y: 0, z: 0.3940295, w: 0.9190978}
   m_LocalPosition: {x: 0, y: 0, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
@@ -77455,7 +77457,7 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0.5, y: 0.5}
   m_AnchorMax: {x: 0.5, y: 0.5}
-  m_AnchoredPosition: {x: 28, y: -29.422335}
+  m_AnchoredPosition: {x: 28, y: -14.448477}
   m_SizeDelta: {x: 82, y: 82}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &1865434941
@@ -79448,7 +79450,7 @@ RectTransform:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1942973922}
-  m_LocalRotation: {x: 0, y: 0, z: -0.97901577, w: -0.20378451}
+  m_LocalRotation: {x: 0, y: 0, z: 0.897677, w: -0.44065395}
   m_LocalPosition: {x: 0, y: 0, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0

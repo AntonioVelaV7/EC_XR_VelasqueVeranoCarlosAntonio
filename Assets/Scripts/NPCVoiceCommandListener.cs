@@ -1,5 +1,9 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
+using XRInputDevice = UnityEngine.XR.InputDevice;
+using XRInputDevices = UnityEngine.XR.InputDevices;
+using XRCommonUsages = UnityEngine.XR.CommonUsages;
+using XRNode = UnityEngine.XR.XRNode;
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
 using UnityEngine.Windows.Speech;
 #endif
@@ -47,6 +51,15 @@ public class NPCVoiceCommandListener : MonoBehaviour
     [SerializeField]
     private Key backupTestKey = Key.V;
 
+    [Header("Meta Quest / VR Controller Support")]
+    [Tooltip("If true, pressing A (Right Touch Controller) or X (Left Touch Controller) on Meta Quest triggers the '¡Vamos! / ¡Síganme!' call command, supporting both PCVR Link and standalone Quest APK builds.")]
+    [SerializeField]
+    private bool enableVRControllerButton = true;
+
+    [Tooltip("If true, sends a subtle haptic vibration pulse to the Meta Quest controller when calling survivors.")]
+    [SerializeField]
+    private bool enableControllerHaptics = true;
+
     [Header("Runtime Status (Read Only)")]
     [SerializeField]
     private bool isMicrophoneListening = false;
@@ -57,6 +70,10 @@ public class NPCVoiceCommandListener : MonoBehaviour
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
     private KeywordRecognizer keywordRecognizer;
 #endif
+
+    private InputAction vrCallCommandAction;
+    private bool wasRightPrimaryPressed = false;
+    private bool wasLeftPrimaryPressed = false;
 
     private AudioSource feedbackAudioSource;
     private AudioClip successChimeClip;
@@ -70,6 +87,7 @@ public class NPCVoiceCommandListener : MonoBehaviour
     {
         EnsureReferences();
         SetupProceduralFeedbackAudio();
+        EnsureVRControllerAction();
     }
 
     private void Start()
@@ -77,6 +95,7 @@ public class NPCVoiceCommandListener : MonoBehaviour
         if (Application.isPlaying)
         {
             StartVoiceListener();
+            EnableVRControllerAction();
         }
     }
 
@@ -86,17 +105,20 @@ public class NPCVoiceCommandListener : MonoBehaviour
         if (Application.isPlaying)
         {
             StartVoiceListener();
+            EnableVRControllerAction();
         }
     }
 
     private void OnDisable()
     {
         StopVoiceListener();
+        DisableVRControllerAction();
     }
 
     private void OnDestroy()
     {
         DisposeVoiceListener();
+        DisposeVRControllerAction();
     }
 
     private void Update()
@@ -124,9 +146,129 @@ public class NPCVoiceCommandListener : MonoBehaviour
         isMicrophoneListening = keywordRecognizer != null && keywordRecognizer.IsRunning;
 #endif
 
+        if (enableVRControllerButton)
+        {
+            PollVRControllerCallButton();
+        }
+
         if (enableKeyboardBackupKey && Keyboard.current != null && Keyboard.current[backupTestKey].wasPressedThisFrame)
         {
             ProcessVoiceCommand("síganme (tecla V)");
+        }
+    }
+
+    private void EnsureVRControllerAction()
+    {
+        if (vrCallCommandAction != null)
+        {
+            return;
+        }
+
+        vrCallCommandAction = new InputAction("CallSurvivorsQuestButton", InputActionType.Button);
+        // Maps to 'A' button on Meta Quest Right Touch Controller and 'X' button on Left Touch Controller
+        vrCallCommandAction.AddBinding("<XRController>{RightHand}/primaryButton");
+        vrCallCommandAction.AddBinding("<XRController>{LeftHand}/primaryButton");
+    }
+
+    private void EnableVRControllerAction()
+    {
+        EnsureVRControllerAction();
+        if (vrCallCommandAction != null && !vrCallCommandAction.enabled)
+        {
+            vrCallCommandAction.Enable();
+        }
+    }
+
+    private void DisableVRControllerAction()
+    {
+        if (vrCallCommandAction != null && vrCallCommandAction.enabled)
+        {
+            vrCallCommandAction.Disable();
+        }
+        wasRightPrimaryPressed = false;
+        wasLeftPrimaryPressed = false;
+    }
+
+    private void DisposeVRControllerAction()
+    {
+        if (vrCallCommandAction != null)
+        {
+            if (vrCallCommandAction.enabled)
+            {
+                vrCallCommandAction.Disable();
+            }
+            vrCallCommandAction.Dispose();
+            vrCallCommandAction = null;
+        }
+    }
+
+    private void PollVRControllerCallButton()
+    {
+        // 1. Check Unity XR InputDevices subsystem directly (works natively on Standalone Meta Quest Android APK & PCVR Link)
+        XRInputDevice rightDevice = XRInputDevices.GetDeviceAtXRNode(XRNode.RightHand);
+        bool rightPressedNow = rightDevice.isValid &&
+                              rightDevice.TryGetFeatureValue(XRCommonUsages.primaryButton, out bool rVal) &&
+                              rVal;
+
+        XRInputDevice leftDevice = XRInputDevices.GetDeviceAtXRNode(XRNode.LeftHand);
+        bool leftPressedNow = leftDevice.isValid &&
+                             leftDevice.TryGetFeatureValue(XRCommonUsages.primaryButton, out bool lVal) &&
+                             lVal;
+
+        bool rightJustPressed = rightPressedNow && !wasRightPrimaryPressed;
+        bool leftJustPressed = leftPressedNow && !wasLeftPrimaryPressed;
+
+        wasRightPrimaryPressed = rightPressedNow;
+        wasLeftPrimaryPressed = leftPressedNow;
+
+        if (rightJustPressed)
+        {
+            bool ok = ProcessVoiceCommand("síganme (Botón A - Meta Quest)");
+            SendQuestControllerHaptics(ok, XRNode.RightHand);
+            return;
+        }
+
+        if (leftJustPressed)
+        {
+            bool ok = ProcessVoiceCommand("síganme (Botón X - Meta Quest)");
+            SendQuestControllerHaptics(ok, XRNode.LeftHand);
+            return;
+        }
+
+        // 2. Fallback via Unity InputSystem XRController binding (covers OpenXR profiles & XR Device Simulator)
+        if (vrCallCommandAction != null && vrCallCommandAction.WasPressedThisFrame())
+        {
+            bool ok = ProcessVoiceCommand("síganme (Botón A/X - VR)");
+            SendQuestControllerHaptics(ok, null);
+        }
+    }
+
+    private void SendQuestControllerHaptics(bool success, XRNode? targetHand)
+    {
+        if (!enableControllerHaptics || !Application.isPlaying)
+        {
+            return;
+        }
+
+        float amplitude = success ? 0.42f : 0.22f;
+        float duration = success ? 0.14f : 0.08f;
+
+        if (!targetHand.HasValue || targetHand.Value == XRNode.RightHand)
+        {
+            XRInputDevice rightDevice = XRInputDevices.GetDeviceAtXRNode(XRNode.RightHand);
+            if (rightDevice.isValid)
+            {
+                rightDevice.SendHapticImpulse(0u, amplitude, duration);
+            }
+        }
+
+        if (!targetHand.HasValue || targetHand.Value == XRNode.LeftHand)
+        {
+            XRInputDevice leftDevice = XRInputDevices.GetDeviceAtXRNode(XRNode.LeftHand);
+            if (leftDevice.isValid)
+            {
+                leftDevice.SendHapticImpulse(0u, amplitude, duration);
+            }
         }
     }
 
