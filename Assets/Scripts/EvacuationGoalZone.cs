@@ -25,6 +25,17 @@ public class EvacuationGoalZone : MonoBehaviour
     [SerializeField]
     private float goalTriggerRadius = 1.65f;
 
+    [Tooltip("If true, reaching ¡META! only triggers Victory when the office survivors have been rescued and arrive with the player.")]
+    [SerializeField]
+    private bool requireSurvivorsRescuedToWin = true;
+
+    [Tooltip("Maximum horizontal distance (meters) from the goal center within which all following survivors must arrive to complete evacuation.")]
+    [Range(2.5f, 10.0f)]
+    [SerializeField]
+    private float survivorArrivalRadius = 6.5f;
+
+    private float lastGoalWarningTime = -10f;
+
     [Header("Visual & Animation References")]
     [Tooltip("Transform of the outer rotating ground ring.")]
     [SerializeField]
@@ -90,7 +101,7 @@ public class EvacuationGoalZone : MonoBehaviour
 
         if (IsPlayerInsideGoalZone())
         {
-            playerHud.TriggerVictory();
+            TryCompleteEvacuation();
         }
     }
 
@@ -103,8 +114,44 @@ public class EvacuationGoalZone : MonoBehaviour
 
         if (other.CompareTag("Player") || other.GetComponentInParent<CharacterController>() != null || other.name.Contains("XR"))
         {
-            playerHud.TriggerVictory();
+            TryCompleteEvacuation();
         }
+    }
+
+    private void TryCompleteEvacuation()
+    {
+        if (playerHud == null || playerHud.IsGameOver || playerHud.IsVictory || playerHud.IsIntroActive)
+        {
+            return;
+        }
+
+        if (requireSurvivorsRescuedToWin && EvacuationNPCGroupManager.Instance != null)
+        {
+            EvacuationNPCGroupManager groupMgr = EvacuationNPCGroupManager.Instance;
+            if (!groupMgr.IsGroupFollowingPlayer && !groupMgr.HasGroupReachedSafeZone)
+            {
+                if (Time.unscaledTime - lastGoalWarningTime > 3.2f)
+                {
+                    lastGoalWarningTime = Time.unscaledTime;
+                    playerHud.ShowHudNotification("¡OBLIGATORIO EVACUAR CON LOS SUPERVIVIENTES! LLÁMALOS CON \"VAMOS\" O \"SÍGANME\"", false, 3.4f);
+                }
+                return;
+            }
+
+            if (!groupMgr.AreAllNPCsReadyAtGoal(transform.position, survivorArrivalRadius, out int arrived, out int total))
+            {
+                if (Time.unscaledTime - lastGoalWarningTime > 2.2f)
+                {
+                    lastGoalWarningTime = Time.unscaledTime;
+                    playerHud.ShowHudNotification(string.Format("¡ESPERANDO SUPERVIVIENTES EN LA META! ({0}/{1})", arrived, total), false, 2.4f);
+                }
+                return;
+            }
+
+            groupMgr.NotifyGroupReachedSafeZone(transform.position);
+        }
+
+        playerHud.TriggerVictory();
     }
 
     private bool IsPlayerInsideGoalZone()

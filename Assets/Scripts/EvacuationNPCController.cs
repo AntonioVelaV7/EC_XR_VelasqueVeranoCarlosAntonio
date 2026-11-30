@@ -61,7 +61,7 @@ public class EvacuationNPCController : MonoBehaviour
 
     [Tooltip("Minimum personal space distance maintained between NPCs.")]
     [SerializeField]
-    private float npcSeparationRadius = 0.85f;
+    private float npcSeparationRadius = 0.68f;
 
     [Tooltip("Obstacle detection distance for local steering avoidance.")]
     [SerializeField]
@@ -119,13 +119,20 @@ public class EvacuationNPCController : MonoBehaviour
 
     private static readonly List<EvacuationNPCController> AllNPCs = new List<EvacuationNPCController>();
 
-    // Meeting room doorway waypoints (separator wall is at X = 2.28, open doorway is at Z = -4.95)
-    private static readonly Vector3 MeetingRoomDoorInsideWaypoint = new Vector3(3.15f, 0.056f, -4.95f);
-    private static readonly Vector3 MeetingRoomDoorOutsideWaypoint = new Vector3(1.45f, 0.056f, -4.95f);
+    // Meeting room doorway waypoints (separator wall is at X = 2.28, clear open doorway is at Z = -4.98)
+    private static readonly Vector3 MeetingRoomDoorInsideWaypoint = new Vector3(3.35f, 0.056f, -4.98f);
+    private static readonly Vector3 MeetingRoomDoorOutsideWaypoint = new Vector3(1.35f, 0.056f, -4.98f);
+
+    // Emergency Exit Door waypoints (south wall is at Z = -11.85, clear open passage center is at X = -4.25)
+    private static readonly Vector3 EmergencyDoorInsideWaypoint = new Vector3(-4.25f, 0.056f, -10.95f);
+    private static readonly Vector3 EmergencyDoorOutsideWaypoint = new Vector3(-4.25f, 0.056f, -13.10f);
 
     private Animator animator;
     private CapsuleCollider capsuleCol;
     private Transform playerHeadTransform;
+    private EvacuationNPCController chainLeader;
+    private EvacuationNPCGroupManager groupManager;
+    private EmergencyExitDoor cachedEmergencyDoor;
 
     private Vector3 initialWorldPosition;
     private Quaternion initialWorldRotation;
@@ -276,26 +283,33 @@ public class EvacuationNPCController : MonoBehaviour
         return binding;
     }
 
+    public void SetChainLeader(EvacuationNPCController leader, EvacuationNPCGroupManager manager)
+    {
+        chainLeader = (leader != this) ? leader : null;
+        groupManager = manager;
+    }
+
     public void ApplyDefaultFormationOffsets(int slotIndex)
     {
         formationSlotIndex = slotIndex;
+        // Single-file ("casi en fila india") staggered offsets behind the player's walked breadcrumb trail
         switch (slotIndex)
         {
             case 0:
-                followBackDistance = 1.45f;
-                followLateralOffset = 0.0f;
+                followBackDistance = 1.35f;
+                followLateralOffset = 0.08f;
                 break;
             case 1:
-                followBackDistance = 2.00f;
-                followLateralOffset = -0.65f;
+                followBackDistance = 2.45f;
+                followLateralOffset = -0.16f;
                 break;
             case 2:
-                followBackDistance = 2.00f;
-                followLateralOffset = 0.65f;
+                followBackDistance = 3.55f;
+                followLateralOffset = 0.14f;
                 break;
             default:
-                followBackDistance = 1.5f + (slotIndex / 2) * 0.75f;
-                followLateralOffset = (slotIndex % 2 == 1 ? -0.7f : 0.7f);
+                followBackDistance = 1.35f + slotIndex * 1.10f;
+                followLateralOffset = (slotIndex % 2 == 1 ? -0.16f : 0.14f);
                 break;
         }
     }
@@ -393,6 +407,7 @@ public class EvacuationNPCController : MonoBehaviour
         }
 
         Vector3 desiredGoal = transform.position;
+        Vector3 ultimateGoal = transform.position;
         bool shouldMove = false;
         float desiredTopSpeed = walkSpeed;
 
@@ -401,23 +416,43 @@ public class EvacuationNPCController : MonoBehaviour
             EnsurePlayerReference();
             if (playerHeadTransform != null)
             {
-                desiredGoal = ComputePlayerBackFormationPoint(out Vector3 playerFlatFwd);
+                desiredGoal = ComputePlayerBackFormationPoint(out Vector3 finalSlotPos);
+                ultimateGoal = finalSlotPos;
                 float distToSlot = Vector2.Distance(
                     new Vector2(transform.position.x, transform.position.z),
-                    new Vector2(desiredGoal.x, desiredGoal.z)
+                    new Vector2(finalSlotPos.x, finalSlotPos.z)
                 );
 
                 if (distToSlot > stoppingDistance)
                 {
                     shouldMove = true;
                     float speedT = Mathf.InverseLerp(stoppingDistance, 3.2f, distToSlot);
-                    desiredTopSpeed = Mathf.Lerp(walkSpeed * 0.75f, catchUpSpeed, speedT);
+                    desiredTopSpeed = Mathf.Lerp(walkSpeed * 0.78f, catchUpSpeed, speedT);
+
+                    // Single-file chain pacing: smoothly regulate speed if getting too close to the NPC ahead in line
+                    if (chainLeader != null)
+                    {
+                        float distToLeader = Vector2.Distance(
+                            new Vector2(transform.position.x, transform.position.z),
+                            new Vector2(chainLeader.transform.position.x, chainLeader.transform.position.z)
+                        );
+                        if (distToLeader < 1.15f)
+                        {
+                            float paceFactor = Mathf.InverseLerp(0.68f, 1.15f, distToLeader);
+                            desiredTopSpeed *= paceFactor;
+                            if (paceFactor < 0.05f)
+                            {
+                                shouldMove = false;
+                            }
+                        }
+                    }
                 }
             }
         }
         else if (currentState == NPCMovementState.MovingToDestination)
         {
             desiredGoal = currentTargetPosition;
+            ultimateGoal = currentTargetPosition;
             float dist = Vector2.Distance(
                 new Vector2(transform.position.x, transform.position.z),
                 new Vector2(desiredGoal.x, desiredGoal.z)
@@ -436,8 +471,8 @@ public class EvacuationNPCController : MonoBehaviour
             }
         }
 
-        // Route automatically through the Meeting Room doorway if crossing separator wall X = 2.28
-        Vector3 steerTarget = ResolveDoorwayWaypoint(transform.position, desiredGoal);
+        // Route automatically through doorways and office corridors (Meeting Room -> Office Aisles -> Emergency Exit -> Street)
+        Vector3 steerTarget = ResolveDoorwayWaypoint(transform.position, desiredGoal, ultimateGoal);
         currentTargetPosition = steerTarget;
 
         float targetSpeed = shouldMove ? desiredTopSpeed : 0f;
@@ -461,34 +496,55 @@ public class EvacuationNPCController : MonoBehaviour
             }
 
             float stepDist = currentMoveSpeed * dt;
-            Vector3 moveVec = smoothedMoveDir * stepDist;
+            Vector3 moveDir = smoothedMoveDir;
             Vector3 waistOrigin = transform.position + Vector3.up * 0.85f;
-            if (IsDirectionBlocked(waistOrigin, smoothedMoveDir, stepDist + 0.32f))
+            if (IsDirectionBlocked(waistOrigin, moveDir, stepDist + 0.30f))
             {
-                moveVec = Vector3.zero;
+                // Try sliding around the obstacle rather than freezing in place
+                bool foundSlide = false;
+                float[] slideAngles = new float[] { 28f, -28f, 55f, -55f, 82f, -82f, 110f, -110f };
+                for (int i = 0; i < slideAngles.Length; i++)
+                {
+                    Vector3 altDir = Quaternion.Euler(0f, slideAngles[i], 0f) * desiredDir;
+                    if (!IsDirectionBlocked(waistOrigin, altDir, stepDist + 0.30f))
+                    {
+                        moveDir = altDir.normalized;
+                        smoothedMoveDir = Vector3.Slerp(smoothedMoveDir, moveDir, 0.5f);
+                        foundSlide = true;
+                        break;
+                    }
+                }
+
+                if (!foundSlide)
+                {
+                    stepDist = 0f;
+                }
             }
 
-            Vector3 nextPos = transform.position + moveVec;
+            Vector3 nextPos = transform.position + moveDir * stepDist;
             if (TrySampleFloorY(nextPos, out float floorY))
             {
                 nextPos.y = floorY + initialFloorOffsetY;
             }
             transform.position = nextPos;
         }
-        else if (currentState == NPCMovementState.FollowingPlayer && playerHeadTransform != null)
+        else if ((currentState == NPCMovementState.FollowingPlayer || currentState == NPCMovementState.ReachedSafeZone) && playerHeadTransform != null)
         {
-            // Face toward the player when standing behind them waiting
-            Vector3 toPlayer = playerHeadTransform.position - transform.position;
-            toPlayer.y = 0f;
-            if (toPlayer.sqrMagnitude > 0.04f)
+            // Face toward the player (or leader) naturally when waiting in line or at the safe zone
+            Transform lookTarget = (chainLeader != null && currentState == NPCMovementState.FollowingPlayer)
+                ? chainLeader.transform
+                : playerHeadTransform;
+            Vector3 toTarget = lookTarget.position - transform.position;
+            toTarget.y = 0f;
+            if (toTarget.sqrMagnitude > 0.04f)
             {
-                Quaternion lookRot = Quaternion.LookRotation(toPlayer.normalized, Vector3.up);
+                Quaternion lookRot = Quaternion.LookRotation(toTarget.normalized, Vector3.up);
                 transform.rotation = Quaternion.RotateTowards(transform.rotation, lookRot, (turnSpeedDegrees * 0.6f) * dt);
             }
         }
     }
 
-    private Vector3 ComputePlayerBackFormationPoint(out Vector3 playerFlatFwd)
+    private Vector3 ComputePlayerBackFormationPoint(out Vector3 finalSlotPos)
     {
         Vector3 rawFwd = playerHeadTransform.forward;
         rawFwd.y = 0f;
@@ -496,64 +552,67 @@ public class EvacuationNPCController : MonoBehaviour
         {
             rawFwd = Vector3.forward;
         }
-        playerFlatFwd = rawFwd.normalized;
-        Vector3 playerFlatRight = Vector3.Cross(Vector3.up, playerFlatFwd).normalized;
+        Vector3 playerFlatFwd = rawFwd.normalized;
 
+        if (groupManager == null)
+        {
+            groupManager = EvacuationNPCGroupManager.Instance;
+        }
+
+        // Primary: follow the player's walked breadcrumb trail step-by-step in single-file ("casi en fila india"),
+        // immune to VR head rotation and never cutting corners into desks/walls.
+        if (groupManager != null && groupManager.TryGetBreadcrumbTargetForNPC(
+            transform.position,
+            followBackDistance,
+            followLateralOffset,
+            out Vector3 nextSteerPos,
+            out finalSlotPos))
+        {
+            // While still inside the meeting room and chain leader is ahead, follow cleanly behind leader
+            bool insideMeetingRoom = transform.position.x > 2.32f && transform.position.z < -3.6f;
+            if (insideMeetingRoom && chainLeader != null)
+            {
+                float distToLeader = Vector2.Distance(
+                    new Vector2(transform.position.x, transform.position.z),
+                    new Vector2(chainLeader.transform.position.x, chainLeader.transform.position.z)
+                );
+                if (distToLeader > 1.25f)
+                {
+                    Vector3 behindLeader = chainLeader.transform.position - chainLeader.transform.forward * 0.95f;
+                    behindLeader.y = transform.position.y;
+                    return behindLeader;
+                }
+            }
+
+            return nextSteerPos;
+        }
+
+        // Fallback if no group manager is present
+        Vector3 playerFlatRight = Vector3.Cross(Vector3.up, playerFlatFwd).normalized;
         Vector3 playerGroundPos = playerHeadTransform.position;
         playerGroundPos.y = transform.position.y;
 
-        Vector3 desiredSlot = playerGroundPos
+        finalSlotPos = playerGroundPos
             - playerFlatFwd * followBackDistance
             + playerFlatRight * followLateralOffset;
 
-        // Clamp formation slot so it never lands behind a wall relative to the player
-        Vector3 castOrigin = playerGroundPos + Vector3.up * 0.85f;
-        Vector3 toSlot = (desiredSlot + Vector3.up * 0.85f) - castOrigin;
-        float slotDist = toSlot.magnitude;
-        if (slotDist > 0.05f)
-        {
-            Vector3 slotDir = toSlot / slotDist;
-            RaycastHit[] hits = Physics.RaycastAll(castOrigin, slotDir, slotDist + 0.35f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
-            float closestWall = slotDist;
-            bool hitWall = false;
-            for (int i = 0; i < hits.Length; i++)
-            {
-                Collider c = hits[i].collider;
-                if (c == null || c == capsuleCol || c.transform.IsChildOf(transform) || hits[i].normal.y > 0.65f)
-                {
-                    continue;
-                }
-                if (c.GetComponentInParent<EvacuationNPCController>() != null)
-                {
-                    continue;
-                }
-                if (hits[i].distance < closestWall)
-                {
-                    closestWall = hits[i].distance;
-                    hitWall = true;
-                }
-            }
-
-            if (hitWall)
-            {
-                float safeDist = Mathf.Max(0.55f, closestWall - 0.42f);
-                desiredSlot = playerGroundPos + new Vector3(slotDir.x, 0f, slotDir.z) * safeDist;
-            }
-        }
-
-        return desiredSlot;
+        return finalSlotPos;
     }
 
-    private Vector3 ResolveDoorwayWaypoint(Vector3 currentPos, Vector3 finalGoal)
+    private Vector3 ResolveDoorwayWaypoint(Vector3 currentPos, Vector3 finalGoal, Vector3 ultimateGoal)
     {
-        // Meeting room glass separator runs along X = 2.28 (for Z < 2.7). Open doorway is at Z = -4.95.
-        bool npcInsideMeetingRoom = currentPos.x > 2.35f && currentPos.z < -3.5f;
-        bool goalOutsideMeetingRoom = finalGoal.x < 2.15f;
+        // 1. Meeting Room glass separator runs along X = 2.28 (for Z < 2.7). Clear open doorway is at Z = -4.98.
+        bool npcInsideMeetingRoom = currentPos.x > 2.32f && currentPos.z < -3.6f;
+        bool goalOutsideMeetingRoom = finalGoal.x < 2.18f || ultimateGoal.x < 2.18f || ultimateGoal.z < -11.9f;
 
         if (npcInsideMeetingRoom && goalOutsideMeetingRoom)
         {
-            // First align with the doorway on the inside (3.15, -4.95), then step through to (1.45, -4.95)
-            if (Mathf.Abs(currentPos.z - MeetingRoomDoorInsideWaypoint.z) > 0.55f && currentPos.x > 2.75f)
+            // Clear the interior chair at (2.76, -8.75) and swung door leaf at (2.45, -6.63) first
+            if (currentPos.z < -6.10f && currentPos.x < 3.45f)
+            {
+                return new Vector3(3.65f, currentPos.y, -6.00f);
+            }
+            if (Mathf.Abs(currentPos.z - MeetingRoomDoorInsideWaypoint.z) > 0.50f && currentPos.x > 2.65f)
             {
                 return new Vector3(MeetingRoomDoorInsideWaypoint.x, currentPos.y, MeetingRoomDoorInsideWaypoint.z);
             }
@@ -561,14 +620,64 @@ public class EvacuationNPCController : MonoBehaviour
         }
 
         bool npcOutsideMeetingRoom = currentPos.x < 2.20f;
-        bool goalInsideMeetingRoom = finalGoal.x > 2.40f && finalGoal.z < -3.5f;
+        bool goalInsideMeetingRoom = finalGoal.x > 2.40f && finalGoal.z < -3.6f && finalGoal.z > -11.7f;
         if (npcOutsideMeetingRoom && goalInsideMeetingRoom)
         {
-            if (Mathf.Abs(currentPos.z - MeetingRoomDoorOutsideWaypoint.z) > 0.55f && currentPos.x < 1.85f)
+            if (Mathf.Abs(currentPos.z - MeetingRoomDoorOutsideWaypoint.z) > 0.50f && currentPos.x < 1.85f)
             {
                 return new Vector3(MeetingRoomDoorOutsideWaypoint.x, currentPos.y, MeetingRoomDoorOutsideWaypoint.z);
             }
             return new Vector3(MeetingRoomDoorInsideWaypoint.x, currentPos.y, MeetingRoomDoorInsideWaypoint.z);
+        }
+
+        // 2. Central Office Desk Islands (X in [-2.6, +0.2], Z in [-10.20, -3.7] and [-1.8, +1.1]):
+        // Route cleanly via the East/South corridor (Z = -10.95) or central cross-aisle (Z = -2.75) when crossing East -> West.
+        bool npcInsideMainOffice = currentPos.z > -11.80f;
+        Vector3 effectiveWestGoal = ultimateGoal.x < -2.10f ? ultimateGoal : finalGoal;
+        if (npcInsideMainOffice && currentPos.x > -0.45f && effectiveWestGoal.x < -2.10f)
+        {
+            if (effectiveWestGoal.z < -6.0f)
+            {
+                // Walk south down East corridor (X = 1.25) past Desk2(1) bottom edge (Z = -10.20) to Z = -10.95, then head West
+                if (currentPos.z > -10.60f && currentPos.x > 0.25f)
+                {
+                    return new Vector3(1.25f, currentPos.y, -10.95f);
+                }
+                return new Vector3(EmergencyDoorInsideWaypoint.x, currentPos.y, -10.95f);
+            }
+            else
+            {
+                // Heading toward North-West office area: use the wide central cross-aisle at Z = -2.75
+                if (Mathf.Abs(currentPos.z - (-2.75f)) > 0.65f && currentPos.x > 0.25f)
+                {
+                    return new Vector3(1.25f, currentPos.y, -2.75f);
+                }
+                return new Vector3(-3.35f, currentPos.y, -2.75f);
+            }
+        }
+
+        // 3. Emergency Exit Door in South Wall (Z = -11.85, clear open passage center X = -4.25):
+        bool goalOutsideBuilding = finalGoal.z < -11.95f || ultimateGoal.z < -11.95f;
+        if (currentPos.z > -12.40f && goalOutsideBuilding)
+        {
+            if (cachedEmergencyDoor == null)
+            {
+                cachedEmergencyDoor = FindAnyObjectByType<EmergencyExitDoor>();
+            }
+
+            // Wait right inside the exit doorway if the emergency door is still closed
+            if (cachedEmergencyDoor != null && !cachedEmergencyDoor.IsOpen)
+            {
+                return new Vector3(EmergencyDoorInsideWaypoint.x, currentPos.y, EmergencyDoorInsideWaypoint.z);
+            }
+
+            // Align with the doorway center (-4.25, -10.95) before stepping straight out to (-4.25, -13.10)
+            if (Mathf.Abs(currentPos.x - EmergencyDoorInsideWaypoint.x) > 0.35f && currentPos.z > -11.50f)
+            {
+                return new Vector3(EmergencyDoorInsideWaypoint.x, currentPos.y, EmergencyDoorInsideWaypoint.z);
+            }
+
+            return new Vector3(EmergencyDoorOutsideWaypoint.x, currentPos.y, EmergencyDoorOutsideWaypoint.z);
         }
 
         return finalGoal;
@@ -578,7 +687,7 @@ public class EvacuationNPCController : MonoBehaviour
     {
         Vector3 steer = desiredDir;
 
-        // 1. Personal-space separation from other NPCs
+        // 1. Gentle lateral personal-space separation from other NPCs (reduced so single-file doorways never jam)
         for (int i = 0; i < AllNPCs.Count; i++)
         {
             EvacuationNPCController other = AllNPCs[i];
@@ -592,7 +701,7 @@ public class EvacuationNPCController : MonoBehaviour
             float dist = diff.magnitude;
             if (dist > 0.001f && dist < npcSeparationRadius)
             {
-                float pushStrength = (1f - (dist / npcSeparationRadius)) * 1.35f;
+                float pushStrength = (1f - (dist / npcSeparationRadius)) * 0.65f;
                 steer += (diff / dist) * pushStrength;
             }
         }
@@ -601,13 +710,13 @@ public class EvacuationNPCController : MonoBehaviour
         Vector3 rayOrigin = transform.position + Vector3.up * 0.85f;
         if (IsDirectionBlocked(rayOrigin, desiredDir, obstacleAvoidDistance))
         {
-            float[] candidateAngles = new float[] { 30f, -30f, 60f, -60f, 90f, -90f };
+            float[] candidateAngles = new float[] { 28f, -28f, 55f, -55f, 85f, -85f };
             for (int i = 0; i < candidateAngles.Length; i++)
             {
                 Vector3 testDir = Quaternion.Euler(0f, candidateAngles[i], 0f) * desiredDir;
-                if (!IsDirectionBlocked(rayOrigin, testDir, obstacleAvoidDistance * 0.9f))
+                if (!IsDirectionBlocked(rayOrigin, testDir, obstacleAvoidDistance * 0.88f))
                 {
-                    steer = Vector3.Lerp(steer, testDir, 0.75f);
+                    steer = Vector3.Lerp(steer, testDir, 0.78f);
                     break;
                 }
             }
@@ -619,19 +728,39 @@ public class EvacuationNPCController : MonoBehaviour
 
     private bool IsDirectionBlocked(Vector3 origin, Vector3 dir, float distance)
     {
-        RaycastHit[] hits = Physics.SphereCastAll(origin, 0.22f, dir, distance, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+        RaycastHit[] hits = Physics.SphereCastAll(origin, 0.20f, dir, distance, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
         for (int i = 0; i < hits.Length; i++)
         {
             Collider col = hits[i].collider;
-            if (col == null || col == capsuleCol || col.transform.IsChildOf(transform))
+            if (col == null || col.isTrigger || col == capsuleCol || col.transform.IsChildOf(transform))
             {
                 continue;
             }
+
             // Ignore floors
             if (hits[i].normal.y > 0.65f)
             {
                 continue;
             }
+
+            // Ignore fire particle receiver hitboxes, player CharacterController, held extinguisher, UI, and other NPCs
+            if (col.gameObject.name.Contains("ParticleHitReceiver")
+                || col.GetComponent<ParticleCollisionForwarder>() != null
+                || col.GetComponentInParent<ExtinguishableFire>() != null
+                || col.GetComponentInParent<CharacterController>() != null
+                || col.GetComponentInParent<ExtinguisherController>() != null
+                || col.GetComponentInParent<Canvas>() != null
+                || col.GetComponentInParent<EvacuationNPCController>() != null)
+            {
+                continue;
+            }
+
+            EmergencyExitDoor exitDoor = col.GetComponentInParent<EmergencyExitDoor>();
+            if (exitDoor != null && exitDoor.IsOpen)
+            {
+                continue;
+            }
+
             return true;
         }
         return false;
@@ -639,19 +768,20 @@ public class EvacuationNPCController : MonoBehaviour
 
     private bool TrySampleFloorY(Vector3 worldPos, out float floorY)
     {
-        Vector3 origin = new Vector3(worldPos.x, worldPos.y + 1.1f, worldPos.z);
-        RaycastHit[] hits = Physics.RaycastAll(origin, Vector3.down, 2.5f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+        float maxAllowedFloorY = Mathf.Min(0.45f, worldPos.y + 0.25f);
+        Vector3 origin = new Vector3(worldPos.x, maxAllowedFloorY + 0.35f, worldPos.z);
+        RaycastHit[] hits = Physics.RaycastAll(origin, Vector3.down, 2.0f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
         float bestY = float.NegativeInfinity;
         bool found = false;
 
         for (int i = 0; i < hits.Length; i++)
         {
             Collider c = hits[i].collider;
-            if (c == null || c == capsuleCol || c.transform.IsChildOf(transform))
+            if (c == null || c.isTrigger || c == capsuleCol || c.transform.IsChildOf(transform))
             {
                 continue;
             }
-            if (hits[i].normal.y > 0.7f && hits[i].point.y > bestY)
+            if (hits[i].normal.y > 0.7f && hits[i].point.y <= maxAllowedFloorY && hits[i].point.y > bestY)
             {
                 bestY = hits[i].point.y;
                 found = true;

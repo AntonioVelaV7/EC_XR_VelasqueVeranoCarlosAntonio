@@ -413,6 +413,15 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
     private float lastIntroActionRealtime = -10f;
     private Coroutine postRestartCleanupCoroutine;
 
+    // Runtime World Space HUD Toast Banner for Voice & Evacuation feedback
+    private Canvas toastCanvas;
+    private CanvasGroup toastCanvasGroup;
+    private Image toastBorderImage;
+    private Image toastBgImage;
+    private TMP_Text toastMessageText;
+    private float toastRemainingTime = 0f;
+    private float toastTotalDuration = 3.0f;
+
     private readonly Dictionary<ParticleSystem, float> initialSmokeRates = new Dictionary<ParticleSystem, float>();
     private readonly Dictionary<ParticleSystem, float> initialSmokeSizes = new Dictionary<ParticleSystem, float>();
     private readonly Dictionary<ParticleSystem, ParticleSystem.MinMaxGradient> initialSmokeColors = new Dictionary<ParticleSystem, ParticleSystem.MinMaxGradient>();
@@ -1256,6 +1265,7 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
         UpdateEvacuationTimerVisuals(false);
         UpdateBlackoutEyesEffect();
         UpdateIndoorDarknessAndSmokeFog(false);
+        UpdateHudNotificationToast(Time.deltaTime);
     }
 
     private void LateUpdate()
@@ -1266,14 +1276,17 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
         {
             if (isGameOver)
             {
+                HideHudNotificationImmediate();
                 UpdateGameOverPanelFollow();
             }
             else if (isVictory)
             {
+                HideHudNotificationImmediate();
                 UpdateVictoryPanelFollow();
             }
             else if (isIntroActive)
             {
+                HideHudNotificationImmediate();
                 UpdateIntroPanelFollow();
             }
         }
@@ -1583,7 +1596,15 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
 
         EvacuationDebrisItem.ResetAllDebrisItems();
         EmergencyExitDoor.ResetAllDoors();
-        EvacuationNPCController.ResetAllNPCs();
+        if (EvacuationNPCGroupManager.Instance != null)
+        {
+            EvacuationNPCGroupManager.Instance.ResetAllNPCsToInitialPositions();
+        }
+        else
+        {
+            EvacuationNPCController.ResetAllNPCs();
+        }
+        HideHudNotificationImmediate();
 
         if (smokeDetectorAlarm != null)
         {
@@ -2636,6 +2657,171 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
             timerHudCanvas.transform.position = timerWorldPos;
             timerHudCanvas.transform.rotation = playerCamera.transform.rotation;
         }
+
+        if (toastCanvas != null && toastCanvas.enabled)
+        {
+            Vector3 toastWorldPos = playerCamera.ViewportToWorldPoint(new Vector3(0.50f, 0.86f, hudDistance));
+            toastCanvas.transform.position = toastWorldPos;
+            toastCanvas.transform.rotation = playerCamera.transform.rotation;
+        }
+    }
+
+    /// <summary>
+    /// Displays a non-blocking World Space notification banner in the upper-center of the VR HUD
+    /// (used for voice command confirmations, proximity hints, and goal requirements).
+    /// </summary>
+    public void ShowHudNotification(string message, bool isSuccess, float duration = 3.2f)
+    {
+        if (!Application.isPlaying || playerCamera == null || string.IsNullOrEmpty(message))
+        {
+            return;
+        }
+
+        EnsureToastCanvasCreated();
+        if (toastCanvas == null || toastMessageText == null)
+        {
+            return;
+        }
+
+        toastMessageText.text = message;
+        Color accent = isSuccess
+            ? new Color(0.18f, 0.92f, 0.48f, 0.96f)
+            : new Color(1.0f, 0.62f, 0.10f, 0.96f);
+
+        if (toastBorderImage != null)
+        {
+            toastBorderImage.color = accent;
+        }
+        toastMessageText.color = isSuccess
+            ? new Color(0.88f, 1.0f, 0.92f, 1.0f)
+            : new Color(1.0f, 0.92f, 0.76f, 1.0f);
+
+        toastTotalDuration = Mathf.Max(0.8f, duration);
+        toastRemainingTime = toastTotalDuration;
+        if (toastCanvasGroup != null)
+        {
+            toastCanvasGroup.alpha = 1f;
+        }
+        toastCanvas.enabled = true;
+        UpdateHudPlacement();
+    }
+
+    public void HideHudNotificationImmediate()
+    {
+        toastRemainingTime = 0f;
+        if (toastCanvas != null && toastCanvas.enabled)
+        {
+            toastCanvas.enabled = false;
+        }
+    }
+
+    private void UpdateHudNotificationToast(float dt)
+    {
+        if (toastCanvas == null || !toastCanvas.enabled)
+        {
+            return;
+        }
+
+        toastRemainingTime -= dt;
+        if (toastRemainingTime <= 0f)
+        {
+            toastCanvas.enabled = false;
+            return;
+        }
+
+        if (toastCanvasGroup != null)
+        {
+            float fadeWindow = 0.55f;
+            toastCanvasGroup.alpha = toastRemainingTime < fadeWindow
+                ? Mathf.Clamp01(toastRemainingTime / fadeWindow)
+                : 1f;
+        }
+    }
+
+    private void EnsureToastCanvasCreated()
+    {
+        if (toastCanvas != null)
+        {
+            return;
+        }
+
+        if (playerCamera == null)
+        {
+            playerCamera = Camera.main;
+            if (playerCamera == null) return;
+        }
+
+        Transform existing = playerCamera.transform.Find("VoiceStatusToastCanvas");
+        if (existing != null)
+        {
+            toastCanvas = existing.GetComponent<Canvas>();
+            toastCanvasGroup = existing.GetComponent<CanvasGroup>();
+            Transform bTr = existing.Find("ToastBorder");
+            if (bTr != null)
+            {
+                toastBorderImage = bTr.GetComponent<Image>();
+                Transform bgTr = bTr.Find("ToastBg");
+                if (bgTr != null) toastBgImage = bgTr.GetComponent<Image>();
+            }
+            toastMessageText = existing.GetComponentInChildren<TMP_Text>(true);
+            return;
+        }
+
+        GameObject canvasGo = new GameObject("VoiceStatusToastCanvas", typeof(RectTransform), typeof(Canvas), typeof(CanvasGroup));
+        canvasGo.transform.SetParent(playerCamera.transform, false);
+        toastCanvas = canvasGo.GetComponent<Canvas>();
+        toastCanvas.renderMode = RenderMode.WorldSpace;
+        toastCanvas.sortingOrder = 48;
+        toastCanvasGroup = canvasGo.GetComponent<CanvasGroup>();
+        toastCanvasGroup.interactable = false;
+        toastCanvasGroup.blocksRaycasts = false;
+
+        RectTransform crt = canvasGo.GetComponent<RectTransform>();
+        crt.sizeDelta = new Vector2(540f, 64f);
+        crt.pivot = new Vector2(0.5f, 0.5f);
+        canvasGo.transform.localScale = new Vector3(0.00075f, 0.00075f, 0.00075f);
+
+        GameObject borderGo = new GameObject("ToastBorder", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        borderGo.transform.SetParent(canvasGo.transform, false);
+        RectTransform brt = borderGo.GetComponent<RectTransform>();
+        brt.anchorMin = Vector2.zero;
+        brt.anchorMax = Vector2.one;
+        brt.offsetMin = Vector2.zero;
+        brt.offsetMax = Vector2.zero;
+        toastBorderImage = borderGo.GetComponent<Image>();
+        toastBorderImage.raycastTarget = false;
+        toastBorderImage.color = new Color(1.0f, 0.62f, 0.10f, 0.96f);
+
+        GameObject bgGo = new GameObject("ToastBg", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        bgGo.transform.SetParent(borderGo.transform, false);
+        RectTransform bgrt = bgGo.GetComponent<RectTransform>();
+        bgrt.anchorMin = Vector2.zero;
+        bgrt.anchorMax = Vector2.one;
+        bgrt.offsetMin = new Vector2(3f, 3f);
+        bgrt.offsetMax = new Vector2(-3f, -3f);
+        toastBgImage = bgGo.GetComponent<Image>();
+        toastBgImage.raycastTarget = false;
+        toastBgImage.color = new Color(0.10f, 0.08f, 0.09f, 0.92f);
+
+        GameObject txtGo = new GameObject("ToastText", typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI));
+        txtGo.transform.SetParent(bgGo.transform, false);
+        RectTransform trt = txtGo.GetComponent<RectTransform>();
+        trt.anchorMin = Vector2.zero;
+        trt.anchorMax = Vector2.one;
+        trt.offsetMin = new Vector2(12f, 4f);
+        trt.offsetMax = new Vector2(-12f, -4f);
+        toastMessageText = txtGo.GetComponent<TextMeshProUGUI>();
+        toastMessageText.raycastTarget = false;
+        if (oxygenStatusText != null && oxygenStatusText.font != null)
+        {
+            toastMessageText.font = oxygenStatusText.font;
+        }
+        toastMessageText.fontSize = 18f;
+        toastMessageText.fontStyle = FontStyles.Bold;
+        toastMessageText.alignment = TextAlignmentOptions.Center;
+        toastMessageText.textWrappingMode = TextWrappingModes.Normal;
+
+        toastCanvas.enabled = false;
     }
 
     /// <summary>

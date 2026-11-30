@@ -155,8 +155,14 @@ public class ExtinguisherNozzlePhysics : MonoBehaviour
     /// </summary>
     public void SetPressurized(bool pressurized, float pressureNormalized = 1f)
     {
+        bool wasPressurized = isPressurized;
         isPressurized = pressurized;
         currentPressureFactor = pressurized ? Mathf.Clamp01(pressureNormalized) : 0f;
+
+        if (pressurized && !wasPressurized && currentAngle < sprayStartAngleThreshold)
+        {
+            angularVelocity = Mathf.Max(angularVelocity, 420f);
+        }
     }
 
     /// <summary>
@@ -231,8 +237,9 @@ public class ExtinguisherNozzlePhysics : MonoBehaviour
             float springAccel = (targetAngle - currentAngle) * liftSpringStiffness;
             float damperAccel = -angularVelocity * liftDamping;
 
-            // Internal pressure easily overcomes gravity while retaining subtle physical responsiveness
-            totalAngularAccelDeg = springAccel + damperAccel + externalAngularAccelDeg * 0.35f;
+            // Internal pressure always overcomes gravity regardless of cylinder tilt
+            float clampedExternal = Mathf.Clamp(externalAngularAccelDeg * 0.20f, -120f, 120f);
+            totalAngularAccelDeg = springAccel + damperAccel + clampedExternal;
         }
         else
         {
