@@ -38,6 +38,10 @@ public class ExtinguishableFire : MonoBehaviour
     [SerializeField]
     private Collider fireCollider;
 
+    [Tooltip("All AudioSources playing fire crackling/flame SFX on this fire VFX. Auto-cached if empty.")]
+    [SerializeField]
+    private AudioSource[] fireAudioSources;
+
     [Tooltip("Target full intensity of the fire light. Defaults to 2.6f.")]
     [SerializeField]
     private float baseLightIntensity = 2.6f;
@@ -45,6 +49,7 @@ public class ExtinguishableFire : MonoBehaviour
     // Initial state cache
     private Vector3 initialScale;
     private readonly Dictionary<ParticleSystem, float> initialEmissionRates = new Dictionary<ParticleSystem, float>();
+    private readonly Dictionary<AudioSource, float> initialAudioVolumes = new Dictionary<AudioSource, float>();
 
     #region Properties
     public float MaxHealth
@@ -86,7 +91,25 @@ public class ExtinguishableFire : MonoBehaviour
 
     private void Update()
     {
-        if (isExtinguished || fireLight == null || maxHealth <= 0f)
+        if (isExtinguished)
+        {
+            // Watchdog: guarantee fire crackling SFX never continues or restarts while extinguished
+            if (fireAudioSources != null)
+            {
+                for (int i = 0; i < fireAudioSources.Length; i++)
+                {
+                    AudioSource aud = fireAudioSources[i];
+                    if (aud != null && aud.isPlaying)
+                    {
+                        aud.volume = 0f;
+                        aud.Stop();
+                    }
+                }
+            }
+            return;
+        }
+
+        if (fireLight == null || maxHealth <= 0f)
         {
             return;
         }
@@ -124,6 +147,23 @@ public class ExtinguishableFire : MonoBehaviour
             }
         }
 
+        // Auto-cache fire AudioSources (e.g., SFX_FireSmall_L) and their baseline volumes
+        if (fireAudioSources == null || fireAudioSources.Length == 0)
+        {
+            fireAudioSources = GetComponentsInChildren<AudioSource>(true);
+        }
+
+        if (fireAudioSources != null)
+        {
+            foreach (var aud in fireAudioSources)
+            {
+                if (aud != null && !initialAudioVolumes.ContainsKey(aud))
+                {
+                    initialAudioVolumes[aud] = aud.volume > 0f ? aud.volume : 1f;
+                }
+            }
+        }
+
         // Auto-cache Light component
         if (fireLight == null)
         {
@@ -143,7 +183,7 @@ public class ExtinguishableFire : MonoBehaviour
     }
 
     /// <summary>
-    /// Reduces fire health and updates progressive visual indicators.
+    /// Reduces fire health and updates progressive visual and audio indicators.
     /// </summary>
     /// <param name="deltaTime">Time slice of impact.</param>
     public void Extinguish(float deltaTime)
@@ -179,7 +219,20 @@ public class ExtinguishableFire : MonoBehaviour
             }
         }
 
-        // 4. Complete extinction trigger
+        // 4. Proportional fire SFX volume attenuation
+        if (fireAudioSources != null)
+        {
+            foreach (var aud in fireAudioSources)
+            {
+                if (aud != null)
+                {
+                    float baseVol = initialAudioVolumes.TryGetValue(aud, out float v) ? v : 1f;
+                    aud.volume = baseVol * healthPercent;
+                }
+            }
+        }
+
+        // 5. Complete extinction trigger
         if (currentHealth <= 0f)
         {
             ExtinguishComplete();
@@ -187,7 +240,7 @@ public class ExtinguishableFire : MonoBehaviour
     }
 
     /// <summary>
-    /// Handles final extinction state, stops particles, disables light and colliders.
+    /// Handles final extinction state, stops particles, stops fire audio, and disables light and colliders.
     /// </summary>
     private void ExtinguishComplete()
     {
@@ -212,6 +265,19 @@ public class ExtinguishableFire : MonoBehaviour
             }
         }
 
+        // Stop and silence all fire SFX AudioSources completely
+        if (fireAudioSources != null)
+        {
+            foreach (var aud in fireAudioSources)
+            {
+                if (aud != null)
+                {
+                    aud.volume = 0f;
+                    aud.Stop();
+                }
+            }
+        }
+
         // Turn off light
         if (fireLight != null)
         {
@@ -231,7 +297,7 @@ public class ExtinguishableFire : MonoBehaviour
             col.enabled = false;
         }
 
-        Debug.Log("¡Fuego extinguido exitosamente!");
+        Debug.Log("¡Fuego y sonido de llamas extinguidos exitosamente!");
     }
 
     /// <summary>
@@ -333,6 +399,23 @@ public class ExtinguishableFire : MonoBehaviour
                         emission.rateOverTimeMultiplier = baseRate;
                     }
                     ps.Play(true);
+                }
+            }
+        }
+
+        if (fireAudioSources != null)
+        {
+            foreach (var aud in fireAudioSources)
+            {
+                if (aud != null)
+                {
+                    aud.enabled = true;
+                    aud.mute = false;
+                    aud.volume = initialAudioVolumes.TryGetValue(aud, out float baseVol) ? baseVol : 1f;
+                    if (Application.isPlaying && aud.clip != null && !aud.isPlaying)
+                    {
+                        aud.Play();
+                    }
                 }
             }
         }

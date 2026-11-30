@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using System.Reflection;
 using TMPro;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -187,6 +189,15 @@ public class ExtinguisherController : MonoBehaviour
     private PlayerSmokeHealthHUD cachedPlayerHud;
     private const float MaxNozzleLiftWaitSeconds = 0.12f;
 
+    // Initial wall-bracket resting pose cache & PhysX synchronization
+    private bool initialPoseCached = false;
+    private Vector3 initialWorldPosition;
+    private Quaternion initialWorldRotation;
+    private Vector3 initialLocalScale;
+    private Transform initialParent;
+    private bool isSeatedOnWallBracket = true;
+    private static readonly FieldInfo DetachInLateUpdateField = typeof(XRGrabInteractable).GetField("m_DetachInLateUpdate", BindingFlags.Instance | BindingFlags.NonPublic);
+
     #region Properties
     public ParticleSystem SmokeParticles
     {
@@ -250,6 +261,8 @@ public class ExtinguisherController : MonoBehaviour
     private void Awake()
     {
         cachedRigidbody = GetComponent<Rigidbody>();
+        CacheInitialBracketPose();
+        isSeatedOnWallBracket = true;
 
         if (grabInteractable == null)
         {
@@ -491,17 +504,44 @@ public class ExtinguisherController : MonoBehaviour
             return;
         }
 
-        // Safety recovery: prevent extinguisher from ever tunneling below the floor
         bool isHeld = grabInteractable != null && grabInteractable.isSelected;
-        if (!isHeld && transform.position.y < -0.05f)
+        if (isHeld)
+        {
+            isSeatedOnWallBracket = false;
+            return;
+        }
+
+        // Keep the extinguisher stably seated on its initial wall bracket until the player grabs it
+        if (isSeatedOnWallBracket && initialPoseCached)
+        {
+            if (cachedRigidbody != null)
+            {
+                if (!cachedRigidbody.isKinematic)
+                {
+                    cachedRigidbody.linearVelocity = Vector3.zero;
+                    cachedRigidbody.angularVelocity = Vector3.zero;
+                }
+                cachedRigidbody.position = initialWorldPosition;
+                cachedRigidbody.rotation = initialWorldRotation;
+            }
+            transform.SetPositionAndRotation(initialWorldPosition, initialWorldRotation);
+            return;
+        }
+
+        // Safety recovery: prevent extinguisher from ever tunneling below the floor
+        if (transform.position.y < -0.05f)
         {
             Vector3 safePos = transform.position;
             safePos.y = 0.14f;
             transform.position = safePos;
-            if (cachedRigidbody != null && !cachedRigidbody.isKinematic)
+            if (cachedRigidbody != null)
             {
-                cachedRigidbody.linearVelocity = Vector3.zero;
-                cachedRigidbody.angularVelocity = Vector3.zero;
+                if (!cachedRigidbody.isKinematic)
+                {
+                    cachedRigidbody.linearVelocity = Vector3.zero;
+                    cachedRigidbody.angularVelocity = Vector3.zero;
+                }
+                cachedRigidbody.position = safePos;
             }
         }
     }
@@ -1149,12 +1189,148 @@ public class ExtinguisherController : MonoBehaviour
         }
     }
 
+    private void CacheInitialBracketPose()
+    {
+        if (initialPoseCached)
+        {
+            return;
+        }
+
+        initialWorldPosition = transform.position;
+        initialWorldRotation = transform.rotation;
+        initialLocalScale = transform.localScale;
+        initialParent = transform.parent;
+        initialPoseCached = true;
+    }
+
+    /// <summary>
+    /// Forces release if held, refills chemical to 100%, stops particles/audio, and atomically teleports
+    /// both Transform and PhysX Rigidbody back onto the wall bracket so interpolation never snaps it back to the floor.
+    /// </summary>
+    [ContextMenu("Reset Extinguisher To Wall Bracket")]
+    public void ResetToInitialPose()
+    {
+        CacheInitialBracketPose();
+        ResetToPose(initialWorldPosition, initialWorldRotation);
+    }
+
+    /// <summary>
+    /// Forces release if held, refills chemical to 100%, and atomically resets the extinguisher to the given pose.
+    /// </summary>
+    public void ResetToPose(Vector3 targetPosition, Quaternion targetRotation)
+    {
+        CacheInitialBracketPose();
+        initialWorldPosition = targetPosition;
+        initialWorldRotation = targetRotation;
+
+        isHeldTriggerSpraying = false;
+        StopSpraying();
+        RefillExtinguisher();
+        StopGrabFeedbackParticles();
+
+        if (smokeParticles != null)
+        {
+            smokeParticles.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+        }
+
+        if (grabInteractable != null)
+        {
+            if (grabInteractable.isSelected && grabInteractable.interactionManager != null)
+            {
+                var selecting = new List<IXRSelectInteractor>(grabInteractable.interactorsSelecting);
+                for (int i = 0; i < selecting.Count; i++)
+                {
+                    if (selecting[i] != null)
+                    {
+                        grabInteractable.interactionManager.SelectExit(selecting[i], grabInteractable);
+                    }
+                }
+
+                if (grabInteractable.isSelected)
+                {
+                    grabInteractable.interactionManager.CancelInteractableSelection((IXRSelectInteractable)grabInteractable);
+                }
+            }
+
+            if (DetachInLateUpdateField != null)
+            {
+                DetachInLateUpdateField.SetValue(grabInteractable, false);
+            }
+        }
+
+        if (transform.parent != initialParent)
+        {
+            transform.SetParent(initialParent, true);
+        }
+
+        transform.localScale = initialLocalScale;
+        isSeatedOnWallBracket = true;
+
+        if (cachedRigidbody == null)
+        {
+            cachedRigidbody = GetComponent<Rigidbody>();
+        }
+
+        if (cachedRigidbody != null)
+        {
+            RigidbodyInterpolation prevInterp = cachedRigidbody.interpolation;
+            cachedRigidbody.interpolation = RigidbodyInterpolation.None;
+            cachedRigidbody.isKinematic = true;
+
+            transform.SetPositionAndRotation(targetPosition, targetRotation);
+            cachedRigidbody.position = targetPosition;
+            cachedRigidbody.rotation = targetRotation;
+            Physics.SyncTransforms();
+
+            cachedRigidbody.isKinematic = false;
+            cachedRigidbody.useGravity = true;
+            cachedRigidbody.linearVelocity = Vector3.zero;
+            cachedRigidbody.angularVelocity = Vector3.zero;
+            cachedRigidbody.interpolation = prevInterp;
+            cachedRigidbody.Sleep();
+        }
+        else
+        {
+            transform.SetPositionAndRotation(targetPosition, targetRotation);
+            Physics.SyncTransforms();
+        }
+
+        if (nozzlePhysics != null)
+        {
+            nozzlePhysics.ResetToRest();
+        }
+
+        SetFloorGrabAssistActive(true);
+        UpdateHudVisuals();
+        UpdateHudVisibility();
+    }
+
     #region XR Interaction Toolkit Event Overloads
     /// <summary>
     /// Invoked when the interactable is grabbed by an XR interactor.
     /// </summary>
     public void OnSelectEntered(SelectEnterEventArgs args)
     {
+        if (cachedPlayerHud == null)
+        {
+            cachedPlayerHud = Object.FindAnyObjectByType<PlayerSmokeHealthHUD>();
+        }
+
+        // Prevent accidental ray-grabbing through overlay panels (Intro Briefing, Game Over, Victory)
+        if (cachedPlayerHud != null && (cachedPlayerHud.IsIntroActive || cachedPlayerHud.IsGameOver || cachedPlayerHud.IsVictory))
+        {
+            if (args != null && args.manager != null && args.interactorObject != null && args.interactableObject != null)
+            {
+                args.manager.SelectExit(args.interactorObject, args.interactableObject);
+            }
+            if (grabInteractable != null && DetachInLateUpdateField != null)
+            {
+                DetachInLateUpdateField.SetValue(grabInteractable, false);
+            }
+            return;
+        }
+
+        isSeatedOnWallBracket = false;
         SetFloorGrabAssistActive(false);
         StartGrabFeedbackParticles();
         UpdateHudVisuals();
@@ -1188,6 +1364,11 @@ public class ExtinguisherController : MonoBehaviour
         StopSpraying();
         if (grabInteractable == null || !grabInteractable.isSelected)
         {
+            if (!isSeatedOnWallBracket && cachedRigidbody != null)
+            {
+                cachedRigidbody.isKinematic = false;
+                cachedRigidbody.useGravity = true;
+            }
             StopGrabFeedbackParticles();
             SetFloorGrabAssistActive(true);
         }

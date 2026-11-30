@@ -2773,6 +2773,8 @@ MonoBehaviour:
   - {fileID: 103430885}
   - {fileID: 103430884}
   fireCollider: {fileID: 103430898}
+  fireAudioSources:
+  - {fileID: 103430901}
   baseLightIntensity: 2.8
 --- !u!65 &103430898
 BoxCollider:
@@ -2795,6 +2797,11 @@ BoxCollider:
   serializedVersion: 3
   m_Size: {x: 1.8, y: 0.6, z: 1.8}
   m_Center: {x: 0, y: 0.3, z: 0}
+--- !u!82 &103430901 stripped
+AudioSource:
+  m_CorrespondingSourceObject: {fileID: 7818361943505121577, guid: 7e8d30e7be9957c43862563919b4cbcf, type: 3}
+  m_PrefabInstance: {fileID: 103430882}
+  m_PrefabAsset: {fileID: 0}
 --- !u!1001 &108802694
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -15114,6 +15121,7 @@ MonoBehaviour:
   autoOpenOnPlayerOrHandPush: 1
   playerPushDistanceZ: 0.98
   doorwayPushHalfWidthX: 0.66
+  maxControllerInteractionDistance: 2.15
   isOpen: 0
   currentAngle: 0
 --- !u!1 &275099594
@@ -15304,7 +15312,7 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0.5, y: 0.5}
   m_AnchorMax: {x: 0.5, y: 0.5}
-  m_AnchoredPosition: {x: 0, y: 1.6020867}
+  m_AnchoredPosition: {x: 0, y: 1.6107053}
   m_SizeDelta: {x: 420, y: 340}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!223 &279162717
@@ -16154,7 +16162,7 @@ Light:
   serializedVersion: 13
   m_Type: 2
   m_Color: {r: 0.12, g: 1, b: 0.58, a: 1}
-  m_Intensity: 2.6631296
+  m_Intensity: 2.7226982
   m_Range: 5.5
   m_SpotAngle: 30
   m_InnerSpotAngle: 21.80208
@@ -20067,6 +20075,8 @@ MonoBehaviour:
   - {fileID: 461257329}
   - {fileID: 461257328}
   fireCollider: {fileID: 461257342}
+  fireAudioSources:
+  - {fileID: 461257345}
   baseLightIntensity: 2.8
 --- !u!65 &461257342
 BoxCollider:
@@ -20089,6 +20099,11 @@ BoxCollider:
   serializedVersion: 3
   m_Size: {x: 1.8, y: 0.6, z: 1.8}
   m_Center: {x: 0, y: 0.3, z: 0}
+--- !u!82 &461257345 stripped
+AudioSource:
+  m_CorrespondingSourceObject: {fileID: 7818361943505121577, guid: 7e8d30e7be9957c43862563919b4cbcf, type: 3}
+  m_PrefabInstance: {fileID: 461257326}
+  m_PrefabAsset: {fileID: 0}
 --- !u!1 &463034296
 GameObject:
   m_ObjectHideFlags: 0
@@ -22972,6 +22987,8 @@ MonoBehaviour:
   - {fileID: 557004272}
   - {fileID: 557004271}
   fireCollider: {fileID: 557004284}
+  fireAudioSources:
+  - {fileID: 557004288}
   baseLightIntensity: 2.8
 --- !u!65 &557004284
 BoxCollider:
@@ -23023,6 +23040,11 @@ MonoBehaviour:
   m_ShadowLayerMask: 1
   m_RenderingLayers: 1
   m_ShadowRenderingLayers: 1
+--- !u!82 &557004288 stripped
+AudioSource:
+  m_CorrespondingSourceObject: {fileID: 7818361943505121577, guid: 7e8d30e7be9957c43862563919b4cbcf, type: 3}
+  m_PrefabInstance: {fileID: 557004269}
+  m_PrefabAsset: {fileID: 0}
 --- !u!1 &557433919
 GameObject:
   m_ObjectHideFlags: 0
@@ -41936,7 +41958,7 @@ RectTransform:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 939397204}
-  m_LocalRotation: {x: 0, y: 0, z: 0.3940295, w: 0.9190978}
+  m_LocalRotation: {x: 0, y: 0, z: -0.81684846, w: 0.5768523}
   m_LocalPosition: {x: 0, y: 0, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
@@ -43622,6 +43644,8 @@ MonoBehaviour:
   - {fileID: 1011869159}
   - {fileID: 1011869158}
   fireCollider: {fileID: 1011869172}
+  fireAudioSources:
+  - {fileID: 1011869175}
   baseLightIntensity: 2.8
 --- !u!65 &1011869172
 BoxCollider:
@@ -43644,6 +43668,11 @@ BoxCollider:
   serializedVersion: 3
   m_Size: {x: 1.8, y: 0.6, z: 1.8}
   m_Center: {x: 0, y: 0.3, z: 0}
+--- !u!82 &1011869175 stripped
+AudioSource:
+  m_CorrespondingSourceObject: {fileID: 7818361943505121577, guid: 7e8d30e7be9957c43862563919b4cbcf, type: 3}
+  m_PrefabInstance: {fileID: 1011869156}
+  m_PrefabAsset: {fileID: 0}
 --- !u!1 &1019043894
 GameObject:
   m_ObjectHideFlags: 0
@@ -51170,7 +51199,7 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0.5, y: 0.5}
   m_AnchorMax: {x: 0.5, y: 0.5}
-  m_AnchoredPosition: {x: -0.91268307, y: 0.43185973}
+  m_AnchoredPosition: {x: -0.91352636, y: 0.43185973}
   m_SizeDelta: {x: 410, y: 60}
   m_Pivot: {x: 0, y: 1}
 --- !u!114 &1206278280
@@ -75315,7 +75344,7 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0.5, y: 0.5}
   m_AnchorMax: {x: 0.5, y: 0.5}
-  m_AnchoredPosition: {x: 0.922368, y: 0.4514835}
+  m_AnchoredPosition: {x: 0.92319816, y: 0.4514835}
   m_SizeDelta: {x: 300, y: 112}
   m_Pivot: {x: 1, y: 1}
 --- !u!114 &1795113274
@@ -77457,7 +77486,7 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0.5, y: 0.5}
   m_AnchorMax: {x: 0.5, y: 0.5}
-  m_AnchoredPosition: {x: 28, y: -14.448477}
+  m_AnchoredPosition: {x: 28, y: -14.032532}
   m_SizeDelta: {x: 82, y: 82}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &1865434941
@@ -79450,7 +79479,7 @@ RectTransform:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1942973922}
-  m_LocalRotation: {x: 0, y: 0, z: 0.897677, w: -0.44065395}
+  m_LocalRotation: {x: 0, y: 0, z: 0.106166475, w: -0.9943484}
   m_LocalPosition: {x: 0, y: 0, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
@@ -89224,7 +89253,7 @@ Transform:
   m_GameObject: {fileID: 919132148203820804}
   serializedVersion: 2
   m_LocalRotation: {x: -0.000000030908623, y: -0.7071068, z: -0.7071068, w: 0.000000030908623}
-  m_LocalPosition: {x: -4.798, y: 1.027, z: 3.85}
+  m_LocalPosition: {x: -4.798, y: 1.031, z: 3.828}
   m_LocalScale: {x: 1.4285716, y: 1.4285716, z: 1.4285716}
   m_ConstrainProportionsScale: 0
   m_Children:

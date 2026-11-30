@@ -382,7 +382,7 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
     private Quaternion initialLeftCtrlLocalRot = Quaternion.identity;
     private Vector3 initialRightCtrlLocalPos = new Vector3(0.1f, 1.05f, 0.3f);
     private Quaternion initialRightCtrlLocalRot = Quaternion.identity;
-    private Vector3 initialExtinguisherPos = new Vector3(-4.798f, 1.027f, 3.850f);
+    private Vector3 initialExtinguisherPos = new Vector3(-4.798f, 1.031f, 3.828f);
     private Quaternion initialExtinguisherRot = Quaternion.Euler(270f, 180f, 0f);
 
     // XRDeviceSimulator reflection cache
@@ -794,6 +794,15 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
         ResetEvacuationTimer();
         ResetCoughThresholds();
 
+        // Guarantee the extinguisher and emergency exit door begin at their exact initial resting states when starting gameplay
+        CacheInitialSpawnTransforms();
+        if (extinguisher != null)
+        {
+            extinguisher.ResetToPose(initialExtinguisherPos, initialExtinguisherRot);
+        }
+        EmergencyExitDoor.ResetAllDoors();
+        Physics.SyncTransforms();
+
         if (smokeDetectorAlarm != null)
         {
             smokeDetectorAlarm.RestartAlarm();
@@ -1121,6 +1130,15 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
             ReleaseInteractable(introNextXrInteractable);
             ReleaseInteractable(introPrevXrInteractable);
             ReleaseInteractable(introStartXrInteractable);
+        }
+        else
+        {
+            // One frame after Retry into Intro Briefing, re-confirm extinguisher & emergency door resting poses
+            if (extinguisher != null)
+            {
+                extinguisher.ResetToPose(initialExtinguisherPos, initialExtinguisherRot);
+            }
+            EmergencyExitDoor.ResetAllDoors();
         }
 
         if (!isGameOver && !isVictory)
@@ -1570,28 +1588,7 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
 
         if (extinguisher != null)
         {
-            extinguisher.StopSpraying();
-            extinguisher.RefillExtinguisher();
-
-            XRGrabInteractable grab = extinguisher.GrabInteractable;
-            if (grab != null && grab.isSelected && grab.interactionManager != null)
-            {
-                grab.interactionManager.CancelInteractableSelection((IXRSelectInteractable)grab);
-            }
-
-            Rigidbody rb = extinguisher.GetComponent<Rigidbody>();
-            if (rb != null && !rb.isKinematic)
-            {
-                rb.linearVelocity = Vector3.zero;
-                rb.angularVelocity = Vector3.zero;
-            }
-
-            extinguisher.transform.SetPositionAndRotation(initialExtinguisherPos, initialExtinguisherRot);
-            if (extinguisher.NozzlePhysics != null)
-            {
-                extinguisher.NozzlePhysics.ResetToRest();
-            }
-            extinguisher.UpdateHudVisuals();
+            extinguisher.ResetToPose(initialExtinguisherPos, initialExtinguisherRot);
         }
 
         EvacuationDebrisItem.ResetAllDebrisItems();
@@ -1604,6 +1601,7 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
         {
             EvacuationNPCController.ResetAllNPCs();
         }
+        Physics.SyncTransforms();
         HideHudNotificationImmediate();
 
         if (smokeDetectorAlarm != null)

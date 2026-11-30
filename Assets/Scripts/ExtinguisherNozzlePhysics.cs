@@ -175,6 +175,9 @@ public class ExtinguisherNozzlePhysics : MonoBehaviour
         currentPressureFactor = 0f;
         currentAngle = restAngle;
         angularVelocity = 0f;
+        motionHistoryInitialized = false;
+        prevWorldVelocity = Vector3.zero;
+        prevWorldPosition = transform.position;
         ApplyRotation();
     }
 

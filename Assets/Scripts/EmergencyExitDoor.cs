@@ -65,6 +65,11 @@ public class EmergencyExitDoor : MonoBehaviour
     [SerializeField]
     private float doorwayPushHalfWidthX = 0.66f;
 
+    [Tooltip("Maximum horizontal distance (meters) from the door within which VR controller ray Select/Activate is allowed to unlatch the door, preventing accidental remote ray-clicks from across the office.")]
+    [Range(1.2f, 3.5f)]
+    [SerializeField]
+    private float maxControllerInteractionDistance = 2.15f;
+
     [Header("Runtime State")]
     [Tooltip("True when the emergency exit door is unlatched and open (or opening).")]
     [SerializeField]
@@ -77,9 +82,11 @@ public class EmergencyExitDoor : MonoBehaviour
     private float currentBarOffsetZ = 0f;
     private Vector3 initialBarLocalPos;
     private bool initialBarPosCached = false;
+    private float lastResetRealtime = -10f;
 
     private Camera playerCamera;
     private CharacterController playerCharacterController;
+    private PlayerSmokeHealthHUD playerHud;
     private XRBaseInteractor[] sceneInteractors;
     private AudioSource latchAudioSource;
     private AudioClip latchClickClip;
@@ -146,12 +153,61 @@ public class EmergencyExitDoor : MonoBehaviour
 
     private void OnDoorSelectEntered(SelectEnterEventArgs args)
     {
+        if (!IsControllerDoorInteractionAllowed())
+        {
+            if (args != null && args.manager != null && args.interactorObject != null && args.interactableObject != null)
+            {
+                args.manager.SelectExit(args.interactorObject, args.interactableObject);
+            }
+            return;
+        }
+
         TriggerPanicBarInteraction();
     }
 
     private void OnDoorActivated(ActivateEventArgs args)
     {
+        if (!IsControllerDoorInteractionAllowed())
+        {
+            return;
+        }
+
         TriggerPanicBarInteraction();
+    }
+
+    private bool IsGameplayDoorInteractionAllowed()
+    {
+        EnsureReferences();
+
+        if (Application.isPlaying && (Time.unscaledTime - lastResetRealtime) < 0.35f)
+        {
+            return false;
+        }
+
+        if (playerHud != null && (playerHud.IsIntroActive || playerHud.IsGameOver || playerHud.IsVictory))
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    private bool IsControllerDoorInteractionAllowed()
+    {
+        if (!IsGameplayDoorInteractionAllowed())
+        {
+            return false;
+        }
+
+        if (playerCamera == null)
+        {
+            return false;
+        }
+
+        Vector3 camPos = playerCamera.transform.position;
+        Vector3 doorPos = transform.position;
+        float horizontalDist = Vector2.Distance(new Vector2(camPos.x, camPos.z), new Vector2(doorPos.x, doorPos.z));
+        return horizontalDist <= maxControllerInteractionDistance;
     }
 
     /// <summary>
@@ -160,6 +216,11 @@ public class EmergencyExitDoor : MonoBehaviour
     /// </summary>
     public void TriggerPanicBarInteraction()
     {
+        if (!IsControllerDoorInteractionAllowed())
+        {
+            return;
+        }
+
         if (!isOpen)
         {
             OpenDoor();
@@ -237,13 +298,33 @@ public class EmergencyExitDoor : MonoBehaviour
         EnsureReferences();
         CacheInitialBarPose();
 
+        lastResetRealtime = Application.isPlaying ? Time.unscaledTime : -10f;
         isOpen = false;
         currentAngle = 0f;
         currentBarHoldTimer = 0f;
         currentBarOffsetZ = 0f;
 
+        if (doorInteractables != null)
+        {
+            for (int i = 0; i < doorInteractables.Length; i++)
+            {
+                XRSimpleInteractable interactable = doorInteractables[i];
+                if (interactable == null || interactable.interactionManager == null) continue;
+
+                if (interactable.isSelected)
+                {
+                    interactable.interactionManager.CancelInteractableSelection((IXRSelectInteractable)interactable);
+                }
+                if (interactable.isHovered)
+                {
+                    interactable.interactionManager.CancelInteractableHover((IXRHoverInteractable)interactable);
+                }
+            }
+        }
+
         ApplyInstantPose(0f, 0f);
         SetIgnorePlayerDoorCollision(false);
+        Physics.SyncTransforms();
     }
 
     /// <summary>
@@ -268,7 +349,22 @@ public class EmergencyExitDoor : MonoBehaviour
         EnsureReferences();
         CacheInitialBarPose();
 
-        if (!isOpen && autoOpenOnPlayerOrHandPush)
+        // Guarantee door stays completely closed and latched during the pre-game / retry Intro Briefing
+        if (playerHud != null && playerHud.IsIntroActive)
+        {
+            if (isOpen || Mathf.Abs(currentAngle) > 0.01f)
+            {
+                isOpen = false;
+                currentAngle = 0f;
+                currentBarHoldTimer = 0f;
+                currentBarOffsetZ = 0f;
+                ApplyInstantPose(0f, 0f);
+                SetIgnorePlayerDoorCollision(false);
+            }
+            return;
+        }
+
+        if (!isOpen && autoOpenOnPlayerOrHandPush && IsGameplayDoorInteractionAllowed())
         {
             if (CheckPlayerOrControllerPushingCrashBar())
             {
@@ -389,6 +485,11 @@ public class EmergencyExitDoor : MonoBehaviour
             playerCharacterController = Object.FindAnyObjectByType<CharacterController>();
         }
 
+        if (playerHud == null)
+        {
+            playerHud = Object.FindAnyObjectByType<PlayerSmokeHealthHUD>();
+        }
+
         if (playerCharacterController != null && doorLeafCollider != null)
         {
             Physics.IgnoreCollision(doorLeafCollider, playerCharacterController, ignore);
@@ -451,6 +552,11 @@ public class EmergencyExitDoor : MonoBehaviour
         if (playerCharacterController == null)
         {
             playerCharacterController = Object.FindAnyObjectByType<CharacterController>();
+        }
+
+        if (playerHud == null)
+        {
+            playerHud = Object.FindAnyObjectByType<PlayerSmokeHealthHUD>();
         }
 
         if (doorLeafPivot == null)
