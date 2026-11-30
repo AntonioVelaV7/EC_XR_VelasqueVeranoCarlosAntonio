@@ -187,6 +187,10 @@ public class ExtinguisherController : MonoBehaviour
     private BoxCollider floorGrabAssistCollider;
     private GameObject cachedXrSimulatorObj;
     private PlayerSmokeHealthHUD cachedPlayerHud;
+    private Camera cachedMainCamera;
+    private bool environmentCollisionsIgnored = false;
+    private int lastDisplayedChemicalPct = -1;
+    private int lastDisplayedChemicalState = -1;
     private const float MaxNozzleLiftWaitSeconds = 0.12f;
 
     // Initial wall-bracket resting pose cache & PhysX synchronization
@@ -415,7 +419,7 @@ public class ExtinguisherController : MonoBehaviour
 
     private void IgnoreFloorGrabAssistEnvironmentCollisions()
     {
-        if (floorGrabAssistCollider == null)
+        if (environmentCollisionsIgnored || floorGrabAssistCollider == null)
         {
             return;
         }
@@ -430,6 +434,7 @@ public class ExtinguisherController : MonoBehaviour
             }
             Physics.IgnoreCollision(floorGrabAssistCollider, other, true);
         }
+        environmentCollisionsIgnored = true;
     }
 
     private void SetFloorGrabAssistActive(bool active)
@@ -702,11 +707,16 @@ public class ExtinguisherController : MonoBehaviour
             return;
         }
 
-        Camera cam = Camera.main;
-        if (cam == null)
+        if (cachedMainCamera == null)
         {
-            return;
+            cachedMainCamera = Camera.main;
+            if (cachedMainCamera == null)
+            {
+                return;
+            }
         }
+
+        Camera cam = cachedMainCamera;
 
         Vector3 anchorWorld = transform.TransformPoint(hudLocalAnchor);
         Vector3 dirFromCamera = anchorWorld - cam.transform.position;
@@ -974,17 +984,24 @@ public class ExtinguisherController : MonoBehaviour
         if (chemicalStatusText != null)
         {
             int pct = Mathf.CeilToInt(ratio * 100f);
-            if (ratio <= 0f)
+            int state = ratio <= 0f ? 0 : (ratio <= lowChemicalThreshold ? 1 : 2);
+            if (!Application.isPlaying || pct != lastDisplayedChemicalPct || state != lastDisplayedChemicalState)
             {
-                chemicalStatusText.text = "VACÍO (0%)";
-            }
-            else if (ratio <= lowChemicalThreshold)
-            {
-                chemicalStatusText.text = string.Format("BAJA PRESIÓN {0}%", pct);
-            }
-            else
-            {
-                chemicalStatusText.text = string.Format("QUÍMICO {0}%", pct);
+                lastDisplayedChemicalPct = pct;
+                lastDisplayedChemicalState = state;
+
+                if (state == 0)
+                {
+                    chemicalStatusText.text = "VACÍO (0%)";
+                }
+                else if (state == 1)
+                {
+                    chemicalStatusText.text = string.Format("BAJA PRESIÓN {0}%", pct);
+                }
+                else
+                {
+                    chemicalStatusText.text = string.Format("QUÍMICO {0}%", pct);
+                }
             }
         }
     }

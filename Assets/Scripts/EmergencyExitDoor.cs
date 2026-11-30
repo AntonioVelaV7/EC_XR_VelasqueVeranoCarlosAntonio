@@ -332,6 +332,18 @@ public class EmergencyExitDoor : MonoBehaviour
     /// </summary>
     public static void ResetAllDoors()
     {
+        if (AllDoors.Count > 0)
+        {
+            for (int i = 0; i < AllDoors.Count; i++)
+            {
+                if (AllDoors[i] != null)
+                {
+                    AllDoors[i].ResetDoor();
+                }
+            }
+            return;
+        }
+
         EmergencyExitDoor[] doors = Object.FindObjectsByType<EmergencyExitDoor>(FindObjectsInactive.Include);
         if (doors == null) return;
 
