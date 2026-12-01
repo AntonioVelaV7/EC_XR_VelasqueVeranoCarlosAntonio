@@ -115,6 +115,11 @@ public class PCPlayerLocomotion : MonoBehaviour
             gameObject.AddComponent<PCMenuClicker>();
         }
 
+        if (GetComponent<PCObjectivesHUD>() == null)
+        {
+            gameObject.AddComponent<PCObjectivesHUD>();
+        }
+
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
         leftStateField = typeof(XRDeviceSimulator).GetField("m_LeftControllerState", flags);
         rightStateField = typeof(XRDeviceSimulator).GetField("m_RightControllerState", flags);
