@@ -9,6 +9,7 @@ El juego se puede probar en el editor de Unity con el **XR Device Simulator**. A
 | --- | --- |
 | W A S D | Moverse |
 | Shift (mantener) | Correr |
+| C (mantener) | Agacharse: menos daño por humo, más lento |
 | Mouse | Mirar alrededor (el cursor queda bloqueado dentro del juego) |
 | Re Pág / Av Pág | Subir / bajar la sensibilidad del mouse (se recuerda) |
 | Espacio (mantener) | Mano derecha: moverla con el mouse |

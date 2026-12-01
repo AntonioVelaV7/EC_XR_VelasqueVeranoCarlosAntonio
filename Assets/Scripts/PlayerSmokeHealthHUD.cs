@@ -1294,7 +1294,7 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
                 ShowHudNotification("¡DEMASIADO CALOR! ALÉJATE DE LAS LLAMAS", false, 2.2f);
             }
 
-            currentOxygen -= (baseDrainRate * dynamicMultiplier + heatDrainRate * heat) * Time.deltaTime;
+            currentOxygen -= (baseDrainRate * dynamicMultiplier * PCPlayerLocomotion.SmokeExposureFactor + heatDrainRate * heat) * Time.deltaTime;
             if (currentOxygen <= 0f)
             {
                 currentOxygen = 0f;

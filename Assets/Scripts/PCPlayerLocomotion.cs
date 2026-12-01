@@ -1,5 +1,6 @@
 using System.Reflection;
 using UnityEngine;
+using Unity.XR.CoreUtils;
 using UnityEngine.InputSystem;
 using UnityEngine.XR.Interaction.Toolkit.Inputs.Simulation;
 
@@ -66,6 +67,18 @@ public class PCPlayerLocomotion : MonoBehaviour
     [SerializeField]
     private bool lockCursorWhilePlaying = true;
 
+    [Header("Crouch")]
+    [Tooltip("Hold to crouch: lowers the view under the smoke and slows the player down.")]
+    [SerializeField]
+    private Key crouchKey = Key.C;
+
+    [SerializeField]
+    private float crouchDepth = 0.55f;
+
+    [Tooltip("Multiplier on the smoke damage while fully crouched (smoke is thinner near the floor).")]
+    [SerializeField, Range(0.1f, 1f)]
+    private float crouchSmokeFactor = 0.5f;
+
     [Header("References (auto-found if empty)")]
     [SerializeField]
     private CharacterController characterController;
@@ -75,6 +88,9 @@ public class PCPlayerLocomotion : MonoBehaviour
 
     /// <summary>True while the player is running (Shift held and moving forward).</summary>
     public bool IsRunning { get; private set; }
+
+    /// <summary>Multiplier applied to smoke damage (1 standing, lower when crouched). Read by the health HUD.</summary>
+    public static float SmokeExposureFactor { get; private set; } = 1f;
 
     /// <summary>Current horizontal speed in m/s.</summary>
     public float CurrentSpeed => planarVelocity.magnitude;
@@ -95,6 +111,9 @@ public class PCPlayerLocomotion : MonoBehaviour
     private UnityEngine.InputSystem.InputAction reboundAction;
     private bool wasManipulatingHands;
     private bool cursorNeedsLock = true;
+    private float crouchBlend;
+    private float appliedCrouchOffset;
+    private Transform floorOffset;
     private bool lookCached;
     private bool sensitivityLoaded;
     private bool lookDirty;
@@ -222,6 +241,8 @@ public class PCPlayerLocomotion : MonoBehaviour
 
         SetSimulatorBodyTranslation(true);
         planarVelocity = Vector3.zero;
+        UpdateCrouch(false);
+        SmokeExposureFactor = 1f;
 
         if (lookCached && simulator != null)
         {
@@ -298,6 +319,7 @@ public class PCPlayerLocomotion : MonoBehaviour
         bool blocked = menuOpen || manipulatingHands || (requireWindowFocus && !Application.isFocused);
 
         Keyboard kb = Keyboard.current;
+        UpdateCrouch(kb != null && !blocked && kb[crouchKey].isPressed);
         Vector2 input = Vector2.zero;
         if (!blocked && kb != null)
         {
@@ -333,6 +355,7 @@ public class PCPlayerLocomotion : MonoBehaviour
                 Vector3 right = Vector3.Cross(Vector3.up, forward);
 
                 float speed = IsRunning ? runSpeed : walkSpeed;
+                speed *= Mathf.Lerp(1f, 0.55f, crouchBlend);
                 if (input.y < -0.1f && Mathf.Abs(input.x) < 0.1f)
                 {
                     speed *= backwardFactor;
@@ -439,6 +462,32 @@ public class PCPlayerLocomotion : MonoBehaviour
         lookEnabled = allowLook;
         simulator.mouseXRotateSensitivity = allowLook ? origLookX * lookScale : 0f;
         simulator.mouseYRotateSensitivity = allowLook ? origLookY * lookScale : 0f;
+    }
+
+    private void UpdateCrouch(bool wantCrouch)
+    {
+        crouchBlend = Mathf.MoveTowards(crouchBlend, wantCrouch ? 1f : 0f, Time.unscaledDeltaTime * 4f);
+        SmokeExposureFactor = Mathf.Lerp(1f, crouchSmokeFactor, crouchBlend);
+
+        if (floorOffset == null)
+        {
+            var origin = GetComponent<XROrigin>();
+            floorOffset = origin != null && origin.CameraFloorOffsetObject != null ? origin.CameraFloorOffsetObject.transform : null;
+            if (floorOffset == null)
+            {
+                return;
+            }
+        }
+
+        float target = -crouchDepth * crouchBlend;
+        float delta = target - appliedCrouchOffset;
+        if (Mathf.Abs(delta) > 0.0001f)
+        {
+            Vector3 p = floorOffset.localPosition;
+            p.y += delta;
+            floorOffset.localPosition = p;
+            appliedCrouchOffset = target;
+        }
     }
 
     private Transform GetReferenceTransform()
