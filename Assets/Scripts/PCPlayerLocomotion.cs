@@ -62,6 +62,10 @@ public class PCPlayerLocomotion : MonoBehaviour
     [SerializeField]
     private bool requireWindowFocus = true;
 
+    [Tooltip("Lock and hide the mouse cursor while playing (released in menus). Esc frees it, a click locks it again.")]
+    [SerializeField]
+    private bool lockCursorWhilePlaying = true;
+
     [Header("References (auto-found if empty)")]
     [SerializeField]
     private CharacterController characterController;
@@ -90,6 +94,7 @@ public class PCPlayerLocomotion : MonoBehaviour
 
     private UnityEngine.InputSystem.InputAction reboundAction;
     private bool wasManipulatingHands;
+    private bool cursorNeedsLock = true;
 
     private FieldInfo leftStateField;
     private FieldInfo rightStateField;
@@ -118,6 +123,12 @@ public class PCPlayerLocomotion : MonoBehaviour
     {
         Application.focusChanged -= OnFocusChanged;
         RestoreSimulator();
+        if (lockCursorWhilePlaying)
+        {
+            Cursor.lockState = CursorLockMode.None;
+            Cursor.visible = true;
+        }
+        cursorNeedsLock = true;
     }
 
     private void OnApplicationQuit()
@@ -234,6 +245,7 @@ public class PCPlayerLocomotion : MonoBehaviour
         }
 
         bool menuOpen = hud != null && (hud.IsIntroActive || hud.IsGameOver || hud.IsVictory);
+        UpdateCursorLock(menuOpen);
         bool blocked = menuOpen || manipulatingHands || (requireWindowFocus && !Application.isFocused);
 
         Keyboard kb = Keyboard.current;
@@ -288,6 +300,46 @@ public class PCPlayerLocomotion : MonoBehaviour
         {
             characterController.Move(planarVelocity * dt);
         }
+    }
+
+    /// <summary>
+    /// Keeps the mouse cursor inside the game while playing so the view can be turned freely without the
+    /// pointer leaving the window. The cursor is released while menus (intro / game over / victory) are
+    /// open. Esc (or the simulator's cursor-lock key) frees it; a click on the game locks it again.
+    /// </summary>
+    private void UpdateCursorLock(bool menuOpen)
+    {
+        if (!lockCursorWhilePlaying)
+        {
+            return;
+        }
+
+        bool focused = Application.isFocused;
+        bool wantLocked = !menuOpen && focused;
+
+        if (!wantLocked)
+        {
+            if (Cursor.lockState != CursorLockMode.None)
+            {
+                Cursor.lockState = CursorLockMode.None;
+            }
+
+            Cursor.visible = true;
+            cursorNeedsLock = true;
+            return;
+        }
+
+        Mouse mouse = Mouse.current;
+        bool clicked = mouse != null && (mouse.leftButton.wasPressedThisFrame || mouse.rightButton.wasPressedThisFrame);
+
+        // Re-lock when entering gameplay / regaining focus, or when the player clicks the game after freeing the cursor.
+        if (cursorNeedsLock || (clicked && Cursor.lockState != CursorLockMode.Locked))
+        {
+            Cursor.lockState = CursorLockMode.Locked;
+            cursorNeedsLock = false;
+        }
+
+        Cursor.visible = Cursor.lockState != CursorLockMode.Locked;
     }
 
     private Transform GetReferenceTransform()
