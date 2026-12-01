@@ -62,6 +62,11 @@ public class NPCFireReaction : MonoBehaviour
     private void Awake()
     {
         controller = GetComponent<EvacuationNPCController>();
+        if (GetComponent<NPCSpeechBubble>() == null)
+        {
+            gameObject.AddComponent<NPCSpeechBubble>();
+        }
+
         nextCheck = Random.Range(0f, CheckInterval);
         voicePitch = Random.Range(1.1f, 1.4f);
     }
