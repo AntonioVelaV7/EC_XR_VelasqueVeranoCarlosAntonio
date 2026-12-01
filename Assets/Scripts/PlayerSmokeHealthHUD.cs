@@ -35,9 +35,15 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
     [SerializeField]
     private float baseDrainRate = 4.0f;
 
+    [Tooltip("Extra life units lost per second when standing right next to the flames (scaled by proximity).")]
+    [SerializeField]
+    private float heatDrainRate = 9.0f;
+
     [Tooltip("Oxygen/life units recovered per second when the player leaves the smoke-filled office.")]
     [SerializeField]
     private float outsideRecoveryRate = 4.0f;
+
+    private float nextHeatWarningTime;
 
     [Header("Smoke Cough Audio (Every 25% Life Lost)")]
     [Tooltip("AudioSource on Main Camera playing the player's cough sound (non-looping).")]
@@ -1276,7 +1282,16 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
         if (fireRatio > 0.001f && isPlayerInSmokeZone)
         {
             float dynamicMultiplier = Mathf.Lerp(0.35f, 1.0f, fireRatio);
-            currentOxygen -= baseDrainRate * dynamicMultiplier * Time.deltaTime;
+
+            // Standing right next to the flames burns extra life on top of the smoke.
+            float heat = playerCamera != null ? ExtinguishableFire.GetHeatIntensityAt(playerCamera.transform.position) : 0f;
+            if (heat > 0.05f && Time.time >= nextHeatWarningTime)
+            {
+                nextHeatWarningTime = Time.time + 4f;
+                ShowHudNotification("¡DEMASIADO CALOR! ALÉJATE DE LAS LLAMAS", false, 2.2f);
+            }
+
+            currentOxygen -= (baseDrainRate * dynamicMultiplier + heatDrainRate * heat) * Time.deltaTime;
             if (currentOxygen <= 0f)
             {
                 currentOxygen = 0f;

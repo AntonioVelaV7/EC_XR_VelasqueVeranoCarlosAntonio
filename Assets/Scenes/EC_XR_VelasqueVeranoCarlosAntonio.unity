@@ -1563,6 +1563,9 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 3281755754987455352, guid: 2a706093cdcc8d24f8b31d830f678399, type: 3}
       insertIndex: -1
       addedObject: {fileID: 72635904}
+    - targetCorrespondingSourceObject: {fileID: 3281755754987455352, guid: 2a706093cdcc8d24f8b31d830f678399, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 72635905}
   m_SourcePrefab: {fileID: 100100000, guid: 2a706093cdcc8d24f8b31d830f678399, type: 3}
 --- !u!4 &72635899 stripped
 Transform:
@@ -1628,6 +1631,27 @@ MonoBehaviour:
   currentState: 0
   currentMoveSpeed: 0
   currentTargetPosition: {x: 0, y: 0, z: 0}
+  useNavMesh: 1
+--- !u!114 &72635905
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 72635900}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: aa33f4f35da49c142ad2bce1087a864e, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::NPCFireReaction
+  fearRadius: 5.5
+  fleeRadius: 3.2
+  fleeDistance: 3.5
+  fleeCooldown: 3
+  coughSmokeThreshold: 0.15
+  hurryRadius: 3
+  hurryMultiplier: 1.3
+  showWarning: 1
 --- !u!1001 &75007053
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -2776,6 +2800,11 @@ MonoBehaviour:
   fireAudioSources:
   - {fileID: 103430901}
   baseLightIntensity: 2.8
+  enableRegrow: 1
+  regrowDelay: 2.5
+  regrowPerSecond: 7
+  carveNavMesh: 1
+  navAvoidRadius: 0.9
 --- !u!65 &103430898
 BoxCollider:
   m_ObjectHideFlags: 0
@@ -16564,6 +16593,57 @@ BoxCollider:
   serializedVersion: 3
   m_Size: {x: 1.7, y: 0.6, z: 1.7}
   m_Center: {x: 0, y: 0.3, z: 0}
+--- !u!1 &340565519
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 340565521}
+  - component: {fileID: 340565520}
+  m_Layer: 0
+  m_Name: FirePerformanceManager
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &340565520
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 340565519}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e8292a6a30d52f04d8198821b40429d6, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::FirePerformanceManager
+  maxRealtimeLights: 4
+  maxAudibleFires: 4
+  farDistance: 14
+  farEmission: 0.5
+  veryFarDistance: 26
+  veryFarEmission: 0.25
+  updateInterval: 0.4
+--- !u!4 &340565521
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 340565519}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &348607125
 GameObject:
   m_ObjectHideFlags: 0
@@ -17481,6 +17561,9 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 7296818736855454420, guid: 1e702983913400042ac3fcd1173a6d37, type: 3}
       insertIndex: -1
       addedObject: {fileID: 362206348}
+    - targetCorrespondingSourceObject: {fileID: 7296818736855454420, guid: 1e702983913400042ac3fcd1173a6d37, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 362206349}
   m_SourcePrefab: {fileID: 100100000, guid: 1e702983913400042ac3fcd1173a6d37, type: 3}
 --- !u!4 &362206343 stripped
 Transform:
@@ -17546,6 +17629,27 @@ MonoBehaviour:
   currentState: 0
   currentMoveSpeed: 0
   currentTargetPosition: {x: 0, y: 0, z: 0}
+  useNavMesh: 1
+--- !u!114 &362206349
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 362206344}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: aa33f4f35da49c142ad2bce1087a864e, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::NPCFireReaction
+  fearRadius: 5.5
+  fleeRadius: 3.2
+  fleeDistance: 3.5
+  fleeCooldown: 3
+  coughSmokeThreshold: 0.15
+  hurryRadius: 3
+  hurryMultiplier: 1.3
+  showWarning: 1
 --- !u!1001 &363591621
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -20142,6 +20246,11 @@ MonoBehaviour:
   fireAudioSources:
   - {fileID: 461257345}
   baseLightIntensity: 2.8
+  enableRegrow: 1
+  regrowDelay: 2.5
+  regrowPerSecond: 7
+  carveNavMesh: 1
+  navAvoidRadius: 0.9
 --- !u!65 &461257342
 BoxCollider:
   m_ObjectHideFlags: 0
@@ -23054,6 +23163,11 @@ MonoBehaviour:
   fireAudioSources:
   - {fileID: 557004288}
   baseLightIntensity: 2.8
+  enableRegrow: 1
+  regrowDelay: 2.5
+  regrowPerSecond: 7
+  carveNavMesh: 1
+  navAvoidRadius: 0.9
 --- !u!65 &557004284
 BoxCollider:
   m_ObjectHideFlags: 0
@@ -33909,6 +34023,70 @@ BoxCollider:
   serializedVersion: 3
   m_Size: {x: 2, y: 0.2, z: 2}
   m_Center: {x: 0, y: -0.1, z: 0}
+--- !u!1 &824672657
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 824672659}
+  - component: {fileID: 824672658}
+  m_Layer: 0
+  m_Name: NavMeshSurface_Office
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &824672658
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 824672657}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7a5ac11cc976e418e8d13136b07e1f52, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Unity.AI.Navigation::Unity.AI.Navigation.NavMeshSurface
+  m_SerializedVersion: 0
+  m_AgentTypeID: 0
+  m_CollectObjects: 0
+  m_Size: {x: 10, y: 10, z: 10}
+  m_Center: {x: 0, y: 2, z: 0}
+  m_LayerMask:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  m_UseGeometry: 1
+  m_DefaultArea: 0
+  m_GenerateLinks: 0
+  m_IgnoreNavMeshAgent: 1
+  m_IgnoreNavMeshObstacle: 1
+  m_OverrideTileSize: 0
+  m_TileSize: 256
+  m_OverrideVoxelSize: 0
+  m_VoxelSize: 0.16666667
+  m_MinRegionArea: 2
+  m_NavMeshData: {fileID: 23800000, guid: c5a58eefdc241324591c04f66042046b, type: 2}
+  m_BuildHeightMesh: 0
+--- !u!4 &824672659
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 824672657}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &832575517
 GameObject:
   m_ObjectHideFlags: 0
@@ -40020,6 +40198,22 @@ MonoBehaviour:
   - siganme todos
   - "s\xEDganme todos"
   - vengan
+  waitKeywords:
+  - esperen
+  - esperenme
+  - "esp\xE9renme"
+  - quietos
+  - "qu\xE9dense aqu\xED"
+  - quedense aqui
+  - "esperen aqu\xED"
+  extraFollowKeywords:
+  - "s\xEDgame"
+  - sigame
+  - vengan conmigo
+  - "por aqu\xED"
+  - por aqui
+  - sigan me
+  waitBackupKey: 30
   enableKeyboardBackupKey: 1
   backupTestKey: 36
   enableVRControllerButton: 1
@@ -43711,6 +43905,11 @@ MonoBehaviour:
   fireAudioSources:
   - {fileID: 1011869175}
   baseLightIntensity: 2.8
+  enableRegrow: 1
+  regrowDelay: 2.5
+  regrowPerSecond: 7
+  carveNavMesh: 1
+  navAvoidRadius: 0.9
 --- !u!65 &1011869172
 BoxCollider:
   m_ObjectHideFlags: 0
@@ -47978,6 +48177,7 @@ MonoBehaviour:
   maxOxygen: 300
   currentOxygen: 300
   baseDrainRate: 4
+  heatDrainRate: 9
   outsideRecoveryRate: 4
   coughAudioSource: {fileID: 1872790562}
   coughAudioClip: {fileID: 8300000, guid: c553358383aaad84091b2edf6401a4b8, type: 3}
@@ -69845,6 +70045,9 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 8027057966121039039, guid: d34700a5f6d359546bc65c95236d3535, type: 3}
       insertIndex: -1
       addedObject: {fileID: 1658817833}
+    - targetCorrespondingSourceObject: {fileID: 8027057966121039039, guid: d34700a5f6d359546bc65c95236d3535, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 1658817834}
   m_SourcePrefab: {fileID: 100100000, guid: d34700a5f6d359546bc65c95236d3535, type: 3}
 --- !u!4 &1658817828 stripped
 Transform:
@@ -69910,6 +70113,27 @@ MonoBehaviour:
   currentState: 0
   currentMoveSpeed: 0
   currentTargetPosition: {x: 0, y: 0, z: 0}
+  useNavMesh: 1
+--- !u!114 &1658817834
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1658817829}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: aa33f4f35da49c142ad2bce1087a864e, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::NPCFireReaction
+  fearRadius: 5.5
+  fleeRadius: 3.2
+  fleeDistance: 3.5
+  fleeCooldown: 3
+  coughSmokeThreshold: 0.15
+  hurryRadius: 3
+  hurryMultiplier: 1.3
+  showWarning: 1
 --- !u!1001 &1664895675
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -89451,3 +89675,5 @@ SceneRoots:
   - {fileID: 940444911}
   - {fileID: 1593647799}
   - {fileID: 278283889}
+  - {fileID: 340565521}
+  - {fileID: 824672659}

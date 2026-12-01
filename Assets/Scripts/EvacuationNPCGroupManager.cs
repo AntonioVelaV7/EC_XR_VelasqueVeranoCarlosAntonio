@@ -640,6 +640,33 @@ public class EvacuationNPCGroupManager : MonoBehaviour
     }
 
     /// <summary>
+    /// Voice / keyboard command "Esperen" ("Alto"): the survivors stop following and wait where they are.
+    /// </summary>
+    public bool TryCommandWaitByVoice(out string feedbackMessage, out bool isSuccess)
+    {
+        AutoPopulateNPCs();
+
+        if (hasGroupReachedSafeZone)
+        {
+            isSuccess = true;
+            feedbackMessage = "¡SUPERVIVIENTES A SALVO EN LA META!";
+            return true;
+        }
+
+        if (!isGroupFollowingPlayer)
+        {
+            isSuccess = false;
+            feedbackMessage = "LOS SUPERVIVIENTES YA ESTÁN ESPERANDO";
+            return false;
+        }
+
+        CommandAllStop();
+        isSuccess = true;
+        feedbackMessage = "¡SUPERVIVIENTES ESPERANDO AQUÍ! DI «VAMOS» PARA LLAMARLOS";
+        return true;
+    }
+
+    /// <summary>
     /// Restores all NPCs to their exact original positions and rotations and clears the breadcrumb trail.
     /// </summary>
     [ContextMenu("Reset All NPCs To Initial Positions")]

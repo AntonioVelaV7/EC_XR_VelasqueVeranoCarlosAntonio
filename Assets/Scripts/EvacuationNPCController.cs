@@ -126,6 +126,46 @@ public class EvacuationNPCController : MonoBehaviour
     private float cachedFloorY = 0f;
     private bool hasCachedFloorY = false;
 
+    // --- NavMesh pathfinding (falls back to the original steering when no NavMesh is baked) ---
+    [Header("NavMesh Pathfinding")]
+    [Tooltip("Walk around desks, walls and burning fires using the baked NavMesh. Falls back to the old steering if no NavMesh exists.")]
+    [SerializeField]
+    private bool useNavMesh = true;
+
+    private UnityEngine.AI.NavMeshPath navPath;
+    private readonly Vector3[] navCorners = new Vector3[32];
+    private int navCornerCount;
+    private int navCornerIndex;
+    private bool navHasPath;
+    private float nextNavRepathTime;
+    private Vector3 lastNavGoal = new Vector3(float.MaxValue, 0f, 0f);
+
+    // --- Emotional reactions (set by NPCFireReaction) ---
+    public enum ReactionPose
+    {
+        None = 0,
+        Scared = 1,
+        Cough = 2
+    }
+
+    private ReactionPose reactionPose = ReactionPose.None;
+    private float reactionWeight;
+
+    /// <summary>Multiplier applied to the NPC's walking speed (e.g. 1.25 when panicking).</summary>
+    public float ExternalSpeedMultiplier { get; set; } = 1f;
+
+    /// <summary>Current emotional pose shown by the procedural animation.</summary>
+    public ReactionPose CurrentReaction => reactionPose;
+
+    /// <summary>Sets the emotional pose (scared / coughing). Blends in and out smoothly.</summary>
+    public void SetReaction(ReactionPose pose)
+    {
+        reactionPose = pose;
+    }
+
+    /// <summary>True when the NPC is currently walking toward a goal.</summary>
+    public bool HasActiveGoal => currentState == NPCMovementState.MovingToDestination || currentState == NPCMovementState.FollowingPlayer;
+
     // Meeting room doorway waypoints (separator wall is at X = 2.28, clear open doorway is at Z = -4.98)
     private static readonly Vector3 MeetingRoomDoorInsideWaypoint = new Vector3(3.35f, 0.056f, -4.98f);
     private static readonly Vector3 MeetingRoomDoorOutsideWaypoint = new Vector3(1.35f, 0.056f, -4.98f);
@@ -495,6 +535,13 @@ public class EvacuationNPCController : MonoBehaviour
         Vector3 steerTarget = ResolveDoorwayWaypoint(transform.position, desiredGoal, ultimateGoal);
         currentTargetPosition = steerTarget;
 
+        // Walk around desks, walls and fires along the NavMesh path (does not change the stored destination).
+        if (shouldMove && useNavMesh)
+        {
+            steerTarget = ResolveNavMeshSteer(transform.position, steerTarget);
+        }
+
+        desiredTopSpeed *= ExternalSpeedMultiplier;
         float targetSpeed = shouldMove ? desiredTopSpeed : 0f;
         currentMoveSpeed = Mathf.MoveTowards(currentMoveSpeed, targetSpeed, speedSmoothRate * dt);
 
@@ -561,6 +608,56 @@ public class EvacuationNPCController : MonoBehaviour
                 transform.rotation = Quaternion.RotateTowards(transform.rotation, lookRot, (turnSpeedDegrees * 0.6f) * dt);
             }
         }
+    }
+
+    /// <summary>
+    /// Returns the next point to walk to along the NavMesh path toward <paramref name="target"/>.
+    /// Returns <paramref name="target"/> unchanged when no complete path exists, so the old steering still applies.
+    /// </summary>
+    private Vector3 ResolveNavMeshSteer(Vector3 from, Vector3 target)
+    {
+        if (navPath == null)
+        {
+            navPath = new UnityEngine.AI.NavMeshPath();
+        }
+
+        float now = Time.time;
+        if (now >= nextNavRepathTime || (target - lastNavGoal).sqrMagnitude > 0.36f)
+        {
+            nextNavRepathTime = now + 0.3f;
+            lastNavGoal = target;
+            navHasPath = false;
+
+            if (UnityEngine.AI.NavMesh.SamplePosition(from, out UnityEngine.AI.NavMeshHit fromHit, 1.6f, UnityEngine.AI.NavMesh.AllAreas)
+                && UnityEngine.AI.NavMesh.SamplePosition(target, out UnityEngine.AI.NavMeshHit toHit, 1.6f, UnityEngine.AI.NavMesh.AllAreas)
+                && UnityEngine.AI.NavMesh.CalculatePath(fromHit.position, toHit.position, UnityEngine.AI.NavMesh.AllAreas, navPath)
+                && navPath.status == UnityEngine.AI.NavMeshPathStatus.PathComplete)
+            {
+                navCornerCount = navPath.GetCornersNonAlloc(navCorners);
+                navCornerIndex = 1;
+                navHasPath = navCornerCount >= 2;
+            }
+        }
+
+        if (!navHasPath)
+        {
+            return target;
+        }
+
+        while (navCornerIndex < navCornerCount - 1)
+        {
+            Vector3 flat = navCorners[navCornerIndex] - from;
+            flat.y = 0f;
+            if (flat.sqrMagnitude > 0.25f)
+            {
+                break;
+            }
+            navCornerIndex++;
+        }
+
+        Vector3 corner = navCorners[navCornerIndex];
+        corner.y = from.y;
+        return corner;
     }
 
     private Vector3 ComputePlayerBackFormationPoint(out Vector3 finalSlotPos)
@@ -841,6 +938,37 @@ public class EvacuationNPCController : MonoBehaviour
         float s = Mathf.Sin(walkPhase);
         float c = Mathf.Cos(walkPhase);
 
+        // Emotional reaction pose (scared: hands up near the face and crouched; cough: hand to mouth and doubled over).
+        reactionWeight = Mathf.MoveTowards(reactionWeight, reactionPose == ReactionPose.None ? 0f : 1f, dt * 4f);
+        float reactSpine = 0f;
+        float reactLeftUpper = 0f, reactLeftElbow = 0f, reactRightUpper = 0f, reactRightElbow = 0f;
+        float reactHeadYaw = 0f;
+        if (reactionWeight > 0.001f)
+        {
+            float t = Time.time + idlePhaseOffset;
+            if (reactionPose == ReactionPose.Scared)
+            {
+                float tremble = Mathf.Sin(t * 16f) * 3.5f;
+                reactSpine = 9f;
+                reactLeftUpper = -62f + tremble;
+                reactRightUpper = -62f - tremble;
+                reactLeftElbow = -105f;
+                reactRightElbow = -105f;
+                reactHeadYaw = Mathf.Sin(t * 5.5f) * 22f;
+            }
+            else
+            {
+                // Short cough bursts roughly every 3 seconds
+                float burst = Mathf.Repeat(t, 3.2f) < 1.2f ? Mathf.Pow(Mathf.Max(0f, Mathf.Sin(t * 9f)), 2f) : 0f;
+                reactSpine = 10f + 16f * burst;
+                reactRightUpper = -55f;
+                reactRightElbow = -118f;
+                reactLeftUpper = -12f;
+                reactLeftElbow = -20f;
+                reactHeadYaw = 0f;
+            }
+        }
+
         // Idle subtle breathing
         float breathTime = Time.time * 1.85f + idlePhaseOffset;
         float breathPitch = Mathf.Sin(breathTime) * 1.3f * (1f - walkWeight * 0.5f);
@@ -859,7 +987,7 @@ public class EvacuationNPCController : MonoBehaviour
         // 2. Spine & Chest forward walk lean + counter-twist + breathing
         if (spineBone.isValid)
         {
-            float spinePitch = 2.5f * walkWeight + breathPitch * 0.5f;
+            float spinePitch = 2.5f * walkWeight + breathPitch * 0.5f + reactSpine * reactionWeight;
             float spineYaw = -s * 3.2f * walkWeight;
             spineBone.bone.localRotation = spineBone.restLocalRotation
                 * Quaternion.AngleAxis(spinePitch, spineBone.localPitchAxis)
@@ -903,6 +1031,14 @@ public class EvacuationNPCController : MonoBehaviour
         float leftElbowBend = -(8f + Mathf.Max(0f, -s) * 14f) * walkWeight;
         float rightElbowBend = -(8f + Mathf.Max(0f, s) * 14f) * walkWeight;
 
+        if (reactionWeight > 0.001f)
+        {
+            leftArmPitch = Mathf.Lerp(leftArmPitch, reactLeftUpper, reactionWeight);
+            leftElbowBend = Mathf.Lerp(leftElbowBend, reactLeftElbow, reactionWeight);
+            rightArmPitch = Mathf.Lerp(rightArmPitch, reactRightUpper, reactionWeight);
+            rightElbowBend = Mathf.Lerp(rightElbowBend, reactRightElbow, reactionWeight);
+        }
+
         ApplyPitch(leftUpperArm, leftArmPitch);
         ApplyPitch(leftLowerArm, leftElbowBend);
 
@@ -931,6 +1067,8 @@ public class EvacuationNPCController : MonoBehaviour
                     }
                 }
             }
+
+            headYaw = Mathf.Lerp(headYaw, reactHeadYaw, reactionWeight);
 
             headBone.bone.localRotation = headBone.restLocalRotation
                 * Quaternion.AngleAxis(headYaw, headBone.localYawAxis);

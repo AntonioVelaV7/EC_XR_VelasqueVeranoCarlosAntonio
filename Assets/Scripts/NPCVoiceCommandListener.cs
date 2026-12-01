@@ -43,6 +43,35 @@ public class NPCVoiceCommandListener : MonoBehaviour
         "vengan"
     };
 
+    [Tooltip("Spoken Spanish phrases that tell the survivors to stop following and wait.")]
+    [SerializeField]
+    private string[] waitKeywords = new string[]
+    {
+        "esperen",
+        "esperenme",
+        "espérenme",
+        "quietos",
+        "quédense aquí",
+        "quedense aqui",
+        "esperen aquí"
+    };
+
+    [Tooltip("Extra follow phrases (with and without accents) added to the recognizer.")]
+    [SerializeField]
+    private string[] extraFollowKeywords = new string[]
+    {
+        "sígame",
+        "sigame",
+        "vengan conmigo",
+        "por aquí",
+        "por aqui",
+        "sigan me"
+    };
+
+    [Tooltip("Keyboard backup key to tell the survivors to wait (PC testing).")]
+    [SerializeField]
+    private Key waitBackupKey = Key.P;
+
     [Tooltip("If true, allows pressing Key.V on keyboard in Editor/PC as a backup test trigger when testing without a microphone.")]
     [SerializeField]
     private bool enableKeyboardBackupKey = true;
@@ -151,9 +180,16 @@ public class NPCVoiceCommandListener : MonoBehaviour
             PollVRControllerCallButton();
         }
 
-        if (enableKeyboardBackupKey && Keyboard.current != null && Keyboard.current[backupTestKey].wasPressedThisFrame)
+        if (enableKeyboardBackupKey && Keyboard.current != null)
         {
-            ProcessVoiceCommand("síganme (tecla V)");
+            if (Keyboard.current[backupTestKey].wasPressedThisFrame)
+            {
+                ProcessVoiceCommand("síganme (tecla V)");
+            }
+            else if (Keyboard.current[waitBackupKey].wasPressedThisFrame)
+            {
+                ProcessVoiceCommand("esperen (tecla P)");
+            }
         }
     }
 
@@ -291,7 +327,7 @@ public class NPCVoiceCommandListener : MonoBehaviour
         {
             try
             {
-                keywordRecognizer = new KeywordRecognizer(voiceKeywords, ConfidenceLevel.Low);
+                keywordRecognizer = new KeywordRecognizer(BuildKeywordList(), ConfidenceLevel.Low);
                 keywordRecognizer.OnPhraseRecognized += OnPhraseRecognized;
             }
             catch (System.Exception ex)
@@ -384,8 +420,17 @@ public class NPCVoiceCommandListener : MonoBehaviour
             return false;
         }
 
-        Vector3 playerPos = playerCamera != null ? playerCamera.transform.position : transform.position;
-        npcGroupManager.TryCommandFollowByVoice(playerPos, out string feedbackMessage, out bool isSuccess);
+        string feedbackMessage;
+        bool isSuccess;
+        if (IsWaitPhrase(phrase))
+        {
+            npcGroupManager.TryCommandWaitByVoice(out feedbackMessage, out isSuccess);
+        }
+        else
+        {
+            Vector3 playerPos = playerCamera != null ? playerCamera.transform.position : transform.position;
+            npcGroupManager.TryCommandFollowByVoice(playerPos, out feedbackMessage, out isSuccess);
+        }
 
         if (playerHud != null && !string.IsNullOrEmpty(feedbackMessage))
         {
@@ -395,6 +440,53 @@ public class NPCVoiceCommandListener : MonoBehaviour
         PlayFeedbackTone(isSuccess);
         Debug.Log(string.Format("[NPCVoiceCommandListener] Comando recibido: \"{0}\" -> {1}", phrase, feedbackMessage));
         return isSuccess;
+    }
+
+    /// <summary>True when the phrase is one of the "wait here" commands.</summary>
+    private bool IsWaitPhrase(string phrase)
+    {
+        if (string.IsNullOrEmpty(phrase) || waitKeywords == null)
+        {
+            return false;
+        }
+
+        string lower = phrase.ToLowerInvariant();
+        for (int i = 0; i < waitKeywords.Length; i++)
+        {
+            if (!string.IsNullOrEmpty(waitKeywords[i]) && lower.Contains(waitKeywords[i].ToLowerInvariant()))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Follow phrases + extra variants + wait phrases, without duplicates.</summary>
+    private string[] BuildKeywordList()
+    {
+        var list = new System.Collections.Generic.List<string>(16);
+        AddUnique(list, voiceKeywords);
+        AddUnique(list, extraFollowKeywords);
+        AddUnique(list, waitKeywords);
+        return list.ToArray();
+    }
+
+    private static void AddUnique(System.Collections.Generic.List<string> list, string[] source)
+    {
+        if (source == null)
+        {
+            return;
+        }
+
+        for (int i = 0; i < source.Length; i++)
+        {
+            string word = source[i];
+            if (!string.IsNullOrWhiteSpace(word) && !list.Contains(word))
+            {
+                list.Add(word);
+            }
+        }
     }
 
     private void SetupProceduralFeedbackAudio()

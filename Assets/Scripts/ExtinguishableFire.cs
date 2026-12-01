@@ -57,6 +57,36 @@ public class ExtinguishableFire : MonoBehaviour
     private float growthDuration = 1f;
     private bool isSpawnedClone;
 
+    [Header("Realistic Extinguishing (Regrow)")]
+    [Tooltip("If true, a partly extinguished fire grows back when the spray stops (the player must keep spraying).")]
+    [SerializeField]
+    private bool enableRegrow = true;
+
+    [Tooltip("Seconds without spray before a damaged fire starts to regrow.")]
+    [SerializeField]
+    private float regrowDelay = 2.5f;
+
+    [Tooltip("Health points per second recovered while regrowing.")]
+    [SerializeField]
+    private float regrowPerSecond = 7f;
+
+    [Header("Heat & Navigation")]
+    [Tooltip("Carve the NavMesh around this fire so NPCs walk around it.")]
+    [SerializeField]
+    private bool carveNavMesh = true;
+
+    [Tooltip("Radius (m) of the area NPCs avoid around the fire.")]
+    [SerializeField]
+    private float navAvoidRadius = 0.9f;
+
+    private const float HeatRadius = 2.4f;
+
+    private float lastSprayTime = -999f;
+    private float emissionQuality = 1f;
+    private bool lightCulled;
+    private bool audioCulled;
+    private GameObject navObstacleObject;
+
     private static readonly List<ExtinguishableFire> AllFires = new List<ExtinguishableFire>();
     public static IReadOnlyList<ExtinguishableFire> RegisteredFires => AllFires;
 
@@ -71,6 +101,95 @@ public class ExtinguishableFire : MonoBehaviour
 
     /// <summary>True when this fire was created at runtime by the fire spread system.</summary>
     public bool IsSpawnedClone => isSpawnedClone;
+
+    /// <summary>
+    /// Heat felt at <paramref name="worldPosition"/> from 0 (no burning fire within reach) to 1 (standing in the flames).
+    /// </summary>
+    public static float GetHeatIntensityAt(Vector3 worldPosition)
+    {
+        float heat = 0f;
+        for (int i = 0; i < AllFires.Count; i++)
+        {
+            ExtinguishableFire fire = AllFires[i];
+            if (fire == null || fire.isExtinguished || !fire.isActiveAndEnabled)
+            {
+                continue;
+            }
+
+            float distance = Vector3.Distance(worldPosition, fire.transform.position);
+            if (distance >= HeatRadius)
+            {
+                continue;
+            }
+
+            float strength = (1f - distance / HeatRadius) * fire.HealthRatio * fire.growthFactor;
+            if (strength > heat)
+            {
+                heat = strength;
+            }
+        }
+
+        return heat;
+    }
+
+    /// <summary>Called by the VR performance manager: far fires drop their light, audio and part of their particles.</summary>
+    public void SetPerformanceLevel(bool lightEnabled, bool audioEnabled, float emissionFactor)
+    {
+        lightCulled = !lightEnabled;
+        audioCulled = !audioEnabled;
+        emissionQuality = Mathf.Clamp(emissionFactor, 0.1f, 1f);
+
+        if (isExtinguished)
+        {
+            return;
+        }
+
+        if (fireLight != null)
+        {
+            fireLight.enabled = lightEnabled;
+        }
+
+        if (fireAudioSources != null)
+        {
+            for (int i = 0; i < fireAudioSources.Length; i++)
+            {
+                if (fireAudioSources[i] != null)
+                {
+                    fireAudioSources[i].mute = audioCulled;
+                }
+            }
+        }
+
+        ApplyVisualIntensity(HealthRatio * growthFactor);
+    }
+
+    private void UpdateNavObstacle(bool burning)
+    {
+        if (!carveNavMesh || !Application.isPlaying)
+        {
+            return;
+        }
+
+        if (navObstacleObject == null)
+        {
+            if (!burning)
+            {
+                return;
+            }
+
+            navObstacleObject = new GameObject("FireNavObstacle");
+            navObstacleObject.transform.position = transform.position;
+            var obstacle = navObstacleObject.AddComponent<UnityEngine.AI.NavMeshObstacle>();
+            obstacle.shape = UnityEngine.AI.NavMeshObstacleShape.Capsule;
+            obstacle.radius = navAvoidRadius;
+            obstacle.height = 2f;
+            obstacle.center = new Vector3(0f, 1f, 0f);
+            obstacle.carving = true;
+            obstacle.carveOnlyStationary = true;
+        }
+
+        navObstacleObject.SetActive(burning);
+    }
 
     #region Properties
     public float MaxHealth
@@ -122,9 +241,19 @@ public class ExtinguishableFire : MonoBehaviour
         }
     }
 
+    private void Start()
+    {
+        UpdateNavObstacle(!isExtinguished);
+    }
+
     private void OnDestroy()
     {
         AllFires.Remove(this);
+
+        if (navObstacleObject != null)
+        {
+            Destroy(navObstacleObject);
+        }
     }
 
     private void Update()
@@ -147,9 +276,18 @@ public class ExtinguishableFire : MonoBehaviour
             return;
         }
 
-        if (fireLight == null || maxHealth <= 0f)
+        if (maxHealth <= 0f)
         {
             return;
+        }
+
+        // Realistic behavior: a partly extinguished fire grows back if the player stops spraying it.
+        bool regrowing = enableRegrow
+            && currentHealth < maxHealth
+            && Time.time - lastSprayTime > regrowDelay;
+        if (regrowing)
+        {
+            currentHealth = Mathf.Min(maxHealth, currentHealth + regrowPerSecond * Time.deltaTime);
         }
 
         float healthRatio = Mathf.Clamp01(currentHealth / maxHealth);
@@ -157,7 +295,17 @@ public class ExtinguishableFire : MonoBehaviour
         if (growthFactor < 1f)
         {
             growthFactor = Mathf.MoveTowards(growthFactor, 1f, Time.deltaTime / growthDuration);
+            regrowing = true;
+        }
+
+        if (regrowing)
+        {
             ApplyVisualIntensity(healthRatio * growthFactor);
+        }
+
+        if (fireLight == null)
+        {
+            return;
         }
 
         float noise = Mathf.PerlinNoise(Time.time * 7.5f, transform.position.x * 3.1f + transform.position.z * 5.7f);
@@ -185,7 +333,7 @@ public class ExtinguishableFire : MonoBehaviour
                 if (ps != null && initialEmissionRates.TryGetValue(ps, out float baseRate))
                 {
                     var emission = ps.emission;
-                    emission.rateOverTimeMultiplier = baseRate * factor;
+                    emission.rateOverTimeMultiplier = baseRate * factor * emissionQuality;
                 }
             }
         }
@@ -326,6 +474,7 @@ public class ExtinguishableFire : MonoBehaviour
             return;
         }
 
+        lastSprayTime = Time.time;
         currentHealth -= extinguishSpeed * deltaTime;
         currentHealth = Mathf.Max(0f, currentHealth);
 
@@ -354,6 +503,7 @@ public class ExtinguishableFire : MonoBehaviour
         isExtinguished = true;
         currentHealth = 0f;
         transform.localScale = Vector3.zero;
+        UpdateNavObstacle(false);
 
         // Stop all fire particle systems
         if (childParticleSystems != null)
@@ -484,9 +634,11 @@ public class ExtinguishableFire : MonoBehaviour
         growthFactor = 1f;
         transform.localScale = initialScale;
 
+        lastSprayTime = -999f;
+
         if (fireLight != null)
         {
-            fireLight.enabled = true;
+            fireLight.enabled = !lightCulled;
             fireLight.intensity = baseLightIntensity;
         }
 
@@ -500,7 +652,7 @@ public class ExtinguishableFire : MonoBehaviour
                     emission.enabled = true;
                     if (initialEmissionRates.TryGetValue(ps, out float baseRate))
                     {
-                        emission.rateOverTimeMultiplier = baseRate;
+                        emission.rateOverTimeMultiplier = baseRate * emissionQuality;
                     }
                     ps.Clear(true);
                     ps.Play(true);
@@ -515,7 +667,7 @@ public class ExtinguishableFire : MonoBehaviour
                 if (aud != null)
                 {
                     aud.enabled = true;
-                    aud.mute = false;
+                    aud.mute = audioCulled;
                     aud.volume = initialAudioVolumes.TryGetValue(aud, out float baseVol) ? baseVol : 1f;
                     if (Application.isPlaying && aud.clip != null && !aud.isPlaying)
                     {
@@ -537,6 +689,8 @@ public class ExtinguishableFire : MonoBehaviour
                 col.enabled = true;
             }
         }
+
+        UpdateNavObstacle(true);
     }
 
     /// <summary>
