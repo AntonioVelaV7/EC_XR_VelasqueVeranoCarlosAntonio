@@ -485,6 +485,14 @@ public class EvacuationNPCGroupManager : MonoBehaviour
             return false;
         }
 
+        if (NPCRoomDoor.IsBlocking)
+        {
+            isSuccess = false;
+            feedbackMessage = "¡LA PUERTA ESTÁ BLOQUEADA! QUITA EL OBSTÁCULO PARA LIBERARLOS";
+            Debug.Log("[EvacuationNPCGroupManager] Orden de voz rechazada: la puerta de la sala sigue bloqueada.");
+            return false;
+        }
+
         float distToSurvivors = GetHorizontalDistanceToNearestNPC(playerWorldPos);
         if (distToSurvivors > maxVoiceCallDistance)
         {
