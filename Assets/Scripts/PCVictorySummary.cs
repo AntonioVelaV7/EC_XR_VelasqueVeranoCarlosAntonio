@@ -72,12 +72,30 @@ public class PCVictorySummary : MonoBehaviour
         // 1 star for finishing, +1 for being quick (< 3 min), +1 for staying healthy (> 50% oxygen).
         int stars = 1 + (seconds < 180f ? 1 : 0) + (oxygenSample > 0.5f ? 1 : 0);
 
+        // Best time is only recorded when every survivor made it out, so forcing a quick win does not count.
+        const string BestKey = "PCBestEvacuationTime";
+        float best = PlayerPrefs.GetFloat(BestKey, 0f);
+        bool allSafe = total > 0 && safe == total;
+        bool record = allSafe && (best <= 0f || seconds < best);
+        if (record)
+        {
+            best = seconds;
+            PlayerPrefs.SetFloat(BestKey, best);
+            PlayerPrefs.Save();
+        }
+
         var sb = new StringBuilder(200);
         sb.Append("<b>RESUMEN</b>\n");
         sb.Append(new string('*', stars)).Append(new string('-', 3 - stars)).Append("\n");
         sb.Append("Tiempo: ").Append(minutes.ToString("00")).Append(":").Append(rest.ToString("00.0")).Append("\n");
         sb.Append("Oxigeno restante: ").Append(Mathf.RoundToInt(oxygenSample * 100f)).Append("%\n");
         sb.Append("Supervivientes a salvo: ").Append(safe).Append("/").Append(total);
+        if (best > 0f)
+        {
+            sb.Append("\n").Append(record ? "¡NUEVO RÉCORD!  " : "Mejor tiempo: ");
+            sb.Append(Mathf.FloorToInt(best / 60f).ToString("00")).Append(":").Append((best % 60f).ToString("00.0"));
+        }
+
         return sb.ToString();
     }
 
@@ -101,7 +119,7 @@ public class PCVictorySummary : MonoBehaviour
         rect.anchorMin = rect.anchorMax = new Vector2(1f, 0.5f);
         rect.pivot = new Vector2(1f, 0.5f);
         rect.anchoredPosition = new Vector2(-40f, 0f);
-        rect.sizeDelta = new Vector2(560f, 200f);
+        rect.sizeDelta = new Vector2(560f, 240f);
         var bg = panel.GetComponent<Image>();
         bg.color = new Color(0f, 0f, 0f, 0.7f);
         bg.raycastTarget = false;
