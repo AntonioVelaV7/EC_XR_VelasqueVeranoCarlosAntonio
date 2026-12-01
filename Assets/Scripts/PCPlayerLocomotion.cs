@@ -115,6 +115,11 @@ public class PCPlayerLocomotion : MonoBehaviour
             gameObject.AddComponent<PCMenuClicker>();
         }
 
+        if (GetComponent<PCVictorySummary>() == null)
+        {
+            gameObject.AddComponent<PCVictorySummary>();
+        }
+
         if (GetComponent<PlayerFootsteps>() == null)
         {
             gameObject.AddComponent<PlayerFootsteps>();
