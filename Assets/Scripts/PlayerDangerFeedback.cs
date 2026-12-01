@@ -21,6 +21,9 @@ public class PlayerDangerFeedback : MonoBehaviour
     private PlayerSmokeHealthHUD hud;
     private AudioSource source;
     private Image vignette;
+    private Image heatVignette;
+    private Camera cam;
+    private float smoothedHeat;
     private float nextBeat;
     private float pulse;
 
@@ -66,6 +69,24 @@ public class PlayerDangerFeedback : MonoBehaviour
         c.a = alpha;
         vignette.color = c;
         vignette.enabled = alpha > 0.005f;
+
+        UpdateHeat(active);
+    }
+
+    private void UpdateHeat(bool active)
+    {
+        if (cam == null)
+        {
+            cam = Camera.main;
+        }
+
+        float heat = active && cam != null ? ExtinguishableFire.GetHeatIntensityAt(cam.transform.position) : 0f;
+        smoothedHeat = Mathf.MoveTowards(smoothedHeat, Mathf.Clamp01(heat), Time.deltaTime * 1.5f);
+
+        Color c = heatVignette.color;
+        c.a = Mathf.Clamp01(smoothedHeat * 1.1f) * 0.75f;
+        heatVignette.color = c;
+        heatVignette.enabled = c.a > 0.005f;
     }
 
     private static AudioClip CreateHeartbeatClip()
@@ -122,10 +143,24 @@ public class PlayerDangerFeedback : MonoBehaviour
         }
         tex.Apply();
 
+        Sprite sprite = Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f));
         vignette = go.GetComponent<Image>();
-        vignette.sprite = Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f));
+        vignette.sprite = sprite;
         vignette.color = new Color(0.85f, 0f, 0f, 0f);
         vignette.raycastTarget = false;
         vignette.enabled = false;
+
+        // Second layer: warm orange glow when standing close to flames.
+        var heatGo = new GameObject("HeatVignette", typeof(RectTransform), typeof(Image));
+        heatGo.transform.SetParent(canvasGo.transform, false);
+        var heatRect = (RectTransform)heatGo.transform;
+        heatRect.anchorMin = Vector2.zero;
+        heatRect.anchorMax = Vector2.one;
+        heatRect.offsetMin = heatRect.offsetMax = Vector2.zero;
+        heatVignette = heatGo.GetComponent<Image>();
+        heatVignette.sprite = sprite;
+        heatVignette.color = new Color(1f, 0.45f, 0.05f, 0f);
+        heatVignette.raycastTarget = false;
+        heatVignette.enabled = false;
     }
 }
