@@ -93,6 +93,9 @@ public class FirePerformanceManager : MonoBehaviour
             }
 
             float emission = distance > veryFarDistance ? veryFarEmission : distance > farDistance ? farEmission : 1f;
+
+            // Also follow the global particle budget chosen by AdaptiveParticleQuality (slow frames -> fewer flames).
+            emission *= Mathf.Lerp(0.5f, 1f, AdaptiveParticleQuality.Quality);
             fire.SetPerformanceLevel(rank < maxRealtimeLights, rank < maxAudibleFires, emission);
         }
     }
