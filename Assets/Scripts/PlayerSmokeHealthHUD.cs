@@ -825,6 +825,7 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
             extinguisher.ResetToPose(initialExtinguisherPos, initialExtinguisherRot);
         }
         EmergencyExitDoor.ResetAllDoors();
+        SurvivorRoomDoor.ResetAllDoors();
         Physics.SyncTransforms();
 
         if (smokeDetectorAlarm != null)
@@ -1163,6 +1164,7 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
                 extinguisher.ResetToPose(initialExtinguisherPos, initialExtinguisherRot);
             }
             EmergencyExitDoor.ResetAllDoors();
+            SurvivorRoomDoor.ResetAllDoors();
         }
 
         if (!isGameOver && !isVictory)
@@ -1626,6 +1628,7 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
 
         EvacuationDebrisItem.ResetAllDebrisItems();
         EmergencyExitDoor.ResetAllDoors();
+        SurvivorRoomDoor.ResetAllDoors();
         if (EvacuationNPCGroupManager.Instance != null)
         {
             EvacuationNPCGroupManager.Instance.ResetAllNPCsToInitialPositions();
