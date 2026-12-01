@@ -3,23 +3,35 @@ using UnityEngine;
 using UnityEngine.UI;
 
 /// <summary>
-/// On-screen mission checklist for PC play: extinguish fires, clear debris, rescue the survivors, reach the exit.
-/// It shows live counts so the player always knows what is left. Built at runtime (no scene setup needed).
+/// World Space XR mission checklist pinned to the player's camera below the Oxygen HUD:
+/// extinguish fires, clear debris, and rescue the survivors to the exit.
+/// Compatible with both VR headsets and XR Device Simulator without blocking XR rays.
 /// </summary>
 [DisallowMultipleComponent]
 public class PCObjectivesHUD : MonoBehaviour
 {
     private const float RefreshSeconds = 0.5f;
+    private const float HudDistance = 0.85f;
+    private const float ViewportX = 0.03f;
+    private const float ViewportY = 0.855f;
 
     private PlayerSmokeHealthHUD hud;
+    private Camera cam;
+    private GameObject canvasGo;
     private GameObject panel;
     private Text label;
     private float nextRefresh;
     private bool built;
+    private bool isVisible;
     private readonly StringBuilder sb = new StringBuilder(256);
-    private EvacuationDebrisItem[] debrisCache = new EvacuationDebrisItem[0];
-    private EvacuationNPCController[] npcCache = new EvacuationNPCController[0];
-    private float nextCacheRefresh;
+
+    private void OnDestroy()
+    {
+        if (canvasGo != null)
+        {
+            Destroy(canvasGo);
+        }
+    }
 
     private void Update()
     {
@@ -35,17 +47,37 @@ public class PCObjectivesHUD : MonoBehaviour
             hud = FindFirstObjectByType<PlayerSmokeHealthHUD>();
         }
 
-        if (!built)
+        if (cam == null)
         {
-            Build();
+            cam = Camera.main;
+            if (cam == null)
+            {
+                return;
+            }
         }
 
-        bool visible = hud != null && !hud.IsIntroActive && !hud.IsGameOver && !hud.IsVictory;
-        panel.SetActive(visible);
-        if (visible)
+        if (!built)
+        {
+            Build(cam);
+        }
+
+        isVisible = hud != null && !hud.IsIntroActive && !hud.IsGameOver && !hud.IsVictory;
+        panel.SetActive(isVisible);
+        if (isVisible)
         {
             label.text = BuildText();
         }
+    }
+
+    private void LateUpdate()
+    {
+        if (!built || !isVisible || cam == null || canvasGo == null)
+        {
+            return;
+        }
+
+        canvasGo.transform.position = cam.ViewportToWorldPoint(new Vector3(ViewportX, ViewportY, HudDistance));
+        canvasGo.transform.rotation = cam.transform.rotation;
     }
 
     private string BuildText()
@@ -60,18 +92,11 @@ public class PCObjectivesHUD : MonoBehaviour
             }
         }
 
-        if (Time.unscaledTime >= nextCacheRefresh)
-        {
-            nextCacheRefresh = Time.unscaledTime + 3f;
-            debrisCache = FindObjectsByType<EvacuationDebrisItem>(FindObjectsInactive.Exclude);
-            npcCache = FindObjectsByType<EvacuationNPCController>(FindObjectsInactive.Exclude);
-        }
-
         int debris = 0;
-        var items = debrisCache;
+        var items = FindObjectsByType<EvacuationDebrisItem>(FindObjectsInactive.Exclude);
         for (int i = 0; i < items.Length; i++)
         {
-            if (items[i] != null && items[i].isActiveAndEnabled && items[i].IsLodgedInInitialPile)
+            if (items[i] != null && items[i].IsLodgedInInitialPile)
             {
                 debris++;
             }
@@ -79,14 +104,9 @@ public class PCObjectivesHUD : MonoBehaviour
 
         int total = 0;
         int safe = 0;
-        var npcs = npcCache;
+        var npcs = FindObjectsByType<EvacuationNPCController>(FindObjectsInactive.Exclude);
         for (int i = 0; i < npcs.Length; i++)
         {
-            if (npcs[i] == null)
-            {
-                continue;
-            }
-
             total++;
             if (npcs[i].CurrentState == EvacuationNPCController.NPCMovementState.ReachedSafeZone)
             {
@@ -107,30 +127,30 @@ public class PCObjectivesHUD : MonoBehaviour
         sb.Append(done ? "<color=#6CE08A>[x] " : "<color=#FFD54A>[ ] ").Append(text).Append(detail).Append("</color>\n");
     }
 
-    private void Build()
+    private void Build(Camera targetCam)
     {
         built = true;
 
-        var canvasGo = new GameObject("PCObjectivesCanvas");
-        canvasGo.transform.SetParent(transform, false);
-        var canvas = canvasGo.AddComponent<Canvas>();
-        canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-        canvas.sortingOrder = 390;
+        canvasGo = new GameObject("XRObjectivesCanvas", typeof(RectTransform), typeof(Canvas));
+        canvasGo.transform.SetParent(targetCam.transform, false);
+        canvasGo.transform.localScale = new Vector3(0.0005f, 0.0005f, 0.0005f);
 
-        var scaler = canvasGo.AddComponent<CanvasScaler>();
-        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-        scaler.referenceResolution = new Vector2(1920f, 1080f);
-        scaler.matchWidthOrHeight = 0.5f;
+        var canvasRect = canvasGo.GetComponent<RectTransform>();
+        canvasRect.sizeDelta = new Vector2(760f, 190f);
+        canvasRect.pivot = new Vector2(0f, 1f);
+
+        var canvas = canvasGo.GetComponent<Canvas>();
+        canvas.renderMode = RenderMode.WorldSpace;
+        canvas.sortingOrder = 95;
 
         panel = new GameObject("Panel", typeof(RectTransform), typeof(Image));
         panel.transform.SetParent(canvasGo.transform, false);
         var rect = (RectTransform)panel.transform;
-        rect.anchorMin = rect.anchorMax = new Vector2(0f, 1f);
-        rect.pivot = new Vector2(0f, 1f);
-        rect.anchoredPosition = new Vector2(28f, -170f);
-        rect.sizeDelta = new Vector2(520f, 130f);
+        rect.anchorMin = Vector2.zero;
+        rect.anchorMax = Vector2.one;
+        rect.offsetMin = rect.offsetMax = Vector2.zero;
         var image = panel.GetComponent<Image>();
-        image.color = new Color(0f, 0f, 0f, 0.55f);
+        image.color = new Color(0f, 0f, 0f, 0.58f);
         image.raycastTarget = false;
 
         var textGo = new GameObject("Text", typeof(RectTransform), typeof(Text));
@@ -138,11 +158,11 @@ public class PCObjectivesHUD : MonoBehaviour
         var tr = (RectTransform)textGo.transform;
         tr.anchorMin = Vector2.zero;
         tr.anchorMax = Vector2.one;
-        tr.offsetMin = new Vector2(16f, 8f);
-        tr.offsetMax = new Vector2(-16f, -8f);
+        tr.offsetMin = new Vector2(22f, 12f);
+        tr.offsetMax = new Vector2(-22f, -12f);
         label = textGo.GetComponent<Text>();
         label.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-        label.fontSize = 22;
+        label.fontSize = 28;
         label.supportRichText = true;
         label.color = Color.white;
         label.raycastTarget = false;
