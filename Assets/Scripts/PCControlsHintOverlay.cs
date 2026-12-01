@@ -215,7 +215,7 @@ public class PCControlsHintOverlay : MonoBehaviour
 
         Font font = Resources.GetBuiltinResource<Font>(FontPath);
 
-        helpPanel = CreatePanel("HelpPanel", new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(28f, 28f), new Vector2(560f, 480f));
+        helpPanel = CreatePanel("HelpPanel", new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(28f, 28f), new Vector2(560f, 510f));
         helpText = CreateText(helpPanel.transform, font, 22, TextAnchor.UpperLeft);
         helpText.text = BuildHelpText();
 
@@ -286,6 +286,7 @@ public class PCControlsHintOverlay : MonoBehaviour
         AppendRow(sb, "Clic izquierdo", "Agarrar, rociar el extintor, pulsar botones");
         AppendRow(sb, "V", "Llamar a los sobrevivientes («Vamos»)");
         AppendRow(sb, "Esc", "Soltar las manos y volver a caminar");
+        AppendRow(sb, "F2", "Pausa");
         AppendRow(sb, "\\", "Bloquear / liberar el cursor");
         AppendRow(sb, KeyLabel(toggleKey), "Mostrar / ocultar esta ayuda");
         return sb.ToString();

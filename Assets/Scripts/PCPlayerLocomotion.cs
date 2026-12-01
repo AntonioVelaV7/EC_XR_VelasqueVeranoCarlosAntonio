@@ -118,6 +118,11 @@ public class PCPlayerLocomotion : MonoBehaviour
             gameObject.AddComponent<PCMenuClicker>();
         }
 
+        if (GetComponent<PCPauseMenu>() == null)
+        {
+            gameObject.AddComponent<PCPauseMenu>();
+        }
+
         if (GetComponent<PCVictorySummary>() == null)
         {
             gameObject.AddComponent<PCVictorySummary>();
@@ -287,7 +292,7 @@ public class PCPlayerLocomotion : MonoBehaviour
             hud = FindFirstObjectByType<PlayerSmokeHealthHUD>();
         }
 
-        bool menuOpen = hud != null && (hud.IsIntroActive || hud.IsGameOver || hud.IsVictory);
+        bool menuOpen = PCPauseMenu.IsPaused || (hud != null && (hud.IsIntroActive || hud.IsGameOver || hud.IsVictory));
         UpdateCursorLock(menuOpen);
         UpdateMouseLook();
         bool blocked = menuOpen || manipulatingHands || (requireWindowFocus && !Application.isFocused);
