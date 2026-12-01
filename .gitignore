@@ -51,3 +51,5 @@ sysinfo.txt
 Thumbs.db
 ehthumbs.db
 desktop.ini
+# graft (indice local)
+graft/
