@@ -14,7 +14,8 @@ El juego se puede probar en el editor de Unity con el **XR Device Simulator**. A
 | Re Pág / Av Pág | Subir / bajar la sensibilidad del mouse (se recuerda) |
 | Espacio (mantener) | Mano derecha: moverla con el mouse |
 | F (mantener) | Mano izquierda |
-| Clic izquierdo | Agarrar, rociar el extintor, pulsar botones de los menús |
+| E | Coger / soltar el extintor (a menos de 3 m) |
+| Clic izquierdo | Rociar con el extintor en la mano, pulsar botones de los menús |
 | V | Llamar a los sobrevivientes («Vamos») |
 | P | Pedirles que esperen |
 | Esc | Soltar las manos y volver a caminar (en el editor también libera el cursor) |

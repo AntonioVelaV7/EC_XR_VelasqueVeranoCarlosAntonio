@@ -173,7 +173,7 @@ public class PCControlsHintOverlay : MonoBehaviour
         {
             if (!held)
             {
-                return "Agarra el extintor: mantén <b>ESPACIO</b>, apunta con el mouse y haz <b>CLIC</b>";
+                return "Acércate al extintor y pulsa <b>E</b> para cogerlo";
             }
 
             return "Apunta a la base del fuego y mantén <b>CLIC IZQUIERDO</b> para rociar (" + activeFires + (activeFires == 1 ? " fuego" : " fuegos") + ")";
@@ -215,7 +215,7 @@ public class PCControlsHintOverlay : MonoBehaviour
 
         Font font = Resources.GetBuiltinResource<Font>(FontPath);
 
-        helpPanel = CreatePanel("HelpPanel", new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(28f, 28f), new Vector2(560f, 540f));
+        helpPanel = CreatePanel("HelpPanel", new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(28f, 28f), new Vector2(560f, 570f));
         helpText = CreateText(helpPanel.transform, font, 22, TextAnchor.UpperLeft);
         helpText.text = BuildHelpText();
 
@@ -284,6 +284,7 @@ public class PCControlsHintOverlay : MonoBehaviour
         AppendRow(sb, "Re Pág / Av Pág", "Sensibilidad del mouse");
         AppendRow(sb, "Espacio (mantener)", "Mano derecha: moverla con el mouse");
         AppendRow(sb, leftHandLabel + " (mantener)", "Mano izquierda");
+        AppendRow(sb, "E", "Coger / soltar el extintor (cerca de él)");
         AppendRow(sb, "Clic izquierdo", "Agarrar, rociar el extintor, pulsar botones");
         AppendRow(sb, "V", "Llamar a los sobrevivientes («Vamos»)");
         AppendRow(sb, "Esc", "Soltar las manos y volver a caminar");

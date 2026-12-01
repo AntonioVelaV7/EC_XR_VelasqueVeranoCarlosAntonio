@@ -137,6 +137,11 @@ public class PCPlayerLocomotion : MonoBehaviour
             gameObject.AddComponent<PCMenuClicker>();
         }
 
+        if (GetComponent<PCExtinguisherAssist>() == null)
+        {
+            gameObject.AddComponent<PCExtinguisherAssist>();
+        }
+
         if (GetComponent<PCPauseMenu>() == null)
         {
             gameObject.AddComponent<PCPauseMenu>();
