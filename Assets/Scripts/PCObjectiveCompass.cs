@@ -146,6 +146,22 @@ public class PCObjectiveCompass : MonoBehaviour
             return true;
         }
 
+        SurvivorRoomDoor roomDoor = SurvivorRoomDoor.ActiveDoor;
+        if (roomDoor != null && !roomDoor.IsOpen)
+        {
+            if (roomDoor.IsBlockedByObstacle() && roomDoor.BlockingObstacle != null)
+            {
+                target = roomDoor.BlockingObstacle.transform.position;
+                name = "Quitar silla";
+            }
+            else
+            {
+                target = roomDoor.DoorWorldCenter;
+                name = "Abrir puerta";
+            }
+            return true;
+        }
+
         var debris = FindObjectsByType<EvacuationDebrisItem>(FindObjectsInactive.Exclude);
         for (int i = 0; i < debris.Length; i++)
         {

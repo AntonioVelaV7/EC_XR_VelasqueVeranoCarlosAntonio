@@ -470,6 +470,9 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
     public float OxygenNormalized => maxOxygen > 0f ? Mathf.Clamp01(currentOxygen / maxOxygen) : 0f;
     public bool IsPlayerInSmokeZone => isPlayerInSmokeZone;
     public float CurrentSmokeIntensity => currentSmokeIntensity;
+    /// <summary>Cough sound used by the player; survivors reuse it with a different pitch.</summary>
+    public AudioClip CoughClip => coughAudioClip;
+
     public bool IsIntroActive => isIntroActive;
     public int CurrentIntroPageIndex => currentIntroPageIndex;
     public bool IsGameOver => isGameOver;
@@ -822,6 +825,7 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
             extinguisher.ResetToPose(initialExtinguisherPos, initialExtinguisherRot);
         }
         EmergencyExitDoor.ResetAllDoors();
+        SurvivorRoomDoor.ResetAllDoors();
         Physics.SyncTransforms();
 
         if (smokeDetectorAlarm != null)
@@ -1160,6 +1164,7 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
                 extinguisher.ResetToPose(initialExtinguisherPos, initialExtinguisherRot);
             }
             EmergencyExitDoor.ResetAllDoors();
+            SurvivorRoomDoor.ResetAllDoors();
         }
 
         if (!isGameOver && !isVictory)
@@ -1623,6 +1628,7 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
 
         EvacuationDebrisItem.ResetAllDebrisItems();
         EmergencyExitDoor.ResetAllDoors();
+        SurvivorRoomDoor.ResetAllDoors();
         if (EvacuationNPCGroupManager.Instance != null)
         {
             EvacuationNPCGroupManager.Instance.ResetAllNPCsToInitialPositions();

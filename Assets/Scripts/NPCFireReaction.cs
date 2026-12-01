@@ -55,11 +55,20 @@ public class NPCFireReaction : MonoBehaviour
     private float nextCheck;
     private float nextFleeTime;
     private float nextWarningTime;
+    private AudioSource voiceSource;
+    private float nextCoughSound;
+    private float voicePitch;
 
     private void Awake()
     {
         controller = GetComponent<EvacuationNPCController>();
+        if (GetComponent<NPCSpeechBubble>() == null)
+        {
+            gameObject.AddComponent<NPCSpeechBubble>();
+        }
+
         nextCheck = Random.Range(0f, CheckInterval);
+        voicePitch = Random.Range(1.1f, 1.4f);
     }
 
     private void OnDisable()
@@ -140,7 +149,35 @@ public class NPCFireReaction : MonoBehaviour
             return;
         }
 
-        controller.SetReaction(IsBreathingSmoke() ? EvacuationNPCController.ReactionPose.Cough : EvacuationNPCController.ReactionPose.None);
+        bool coughing = IsBreathingSmoke();
+        controller.SetReaction(coughing ? EvacuationNPCController.ReactionPose.Cough : EvacuationNPCController.ReactionPose.None);
+        if (coughing)
+        {
+            PlayCoughSound();
+        }
+    }
+
+    private void PlayCoughSound()
+    {
+        if (Time.time < nextCoughSound || hud == null || hud.CoughClip == null)
+        {
+            return;
+        }
+
+        nextCoughSound = Time.time + Random.Range(5f, 9f);
+
+        if (voiceSource == null)
+        {
+            voiceSource = gameObject.AddComponent<AudioSource>();
+            voiceSource.spatialBlend = 1f;
+            voiceSource.minDistance = 1.5f;
+            voiceSource.maxDistance = 14f;
+            voiceSource.rolloffMode = AudioRolloffMode.Linear;
+            voiceSource.playOnAwake = false;
+        }
+
+        voiceSource.pitch = voicePitch;
+        voiceSource.PlayOneShot(hud.CoughClip, 0.6f);
     }
 
     private bool IsBreathingSmoke()
