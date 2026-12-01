@@ -15405,7 +15405,7 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0.5, y: 0.5}
   m_AnchorMax: {x: 0.5, y: 0.5}
-  m_AnchoredPosition: {x: 0, y: 1.6107053}
+  m_AnchoredPosition: {x: 0, y: 1.5512111}
   m_SizeDelta: {x: 420, y: 340}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!223 &279162717
@@ -16255,7 +16255,7 @@ Light:
   serializedVersion: 13
   m_Type: 2
   m_Color: {r: 0.12, g: 1, b: 0.58, a: 1}
-  m_Intensity: 2.7226982
+  m_Intensity: 1.738193
   m_Range: 5.5
   m_SpotAngle: 30
   m_InnerSpotAngle: 21.80208
@@ -16625,6 +16625,8 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::FirePerformanceManager
   maxRealtimeLights: 4
   maxAudibleFires: 4
+  maxFullSmokeFires: 2
+  reducedSmoke: 0.3
   farDistance: 14
   farEmission: 0.5
   veryFarDistance: 26
@@ -16664,6 +16666,8 @@ MonoBehaviour:
   ambientNameFilters:
   - Smoke
   - Ashes
+  warmUpSeconds: 8
+  adaptationDisabled: 0
 --- !u!1 &348607125
 GameObject:
   m_ObjectHideFlags: 0
@@ -31629,7 +31633,16 @@ PrefabInstance:
     m_AddedComponents:
     - targetCorrespondingSourceObject: {fileID: 2218496723442559054, guid: d6878e1999eb4b44a9f5a263af86c185, type: 3}
       insertIndex: -1
-      addedObject: {fileID: 763913972}
+      addedObject: {fileID: 763913981}
+    - targetCorrespondingSourceObject: {fileID: 2218496723442559054, guid: d6878e1999eb4b44a9f5a263af86c185, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 763913980}
+    - targetCorrespondingSourceObject: {fileID: 2218496723442559054, guid: d6878e1999eb4b44a9f5a263af86c185, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 763913979}
+    - targetCorrespondingSourceObject: {fileID: 2218496723442559054, guid: d6878e1999eb4b44a9f5a263af86c185, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 763913978}
     - targetCorrespondingSourceObject: {fileID: 657184242118504722, guid: d6878e1999eb4b44a9f5a263af86c185, type: 3}
       insertIndex: -1
       addedObject: {fileID: 1872790562}
@@ -32750,7 +32763,7 @@ Transform:
   m_CorrespondingSourceObject: {fileID: 2218496723442559053, guid: d6878e1999eb4b44a9f5a263af86c185, type: 3}
   m_PrefabInstance: {fileID: 700069339}
   m_PrefabAsset: {fileID: 0}
---- !u!114 &763913972
+--- !u!114 &763913978
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -32759,21 +32772,50 @@ MonoBehaviour:
   m_GameObject: {fileID: 700069340}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: e4237a7425908bf49a7e787e1a6f0494, type: 3}
+  m_Script: {fileID: 11500000, guid: daa852ae565d08f47a8a003e082f057d, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::PCPlayerLocomotion
-  walkSpeed: 2.2
-  runSpeed: 4.2
-  backwardFactor: 0.6
-  acceleration: 16
-  deceleration: 32
-  runKey: 51
-  alternateRunKey: 52
-  reassignLeftHandKey: 1
-  leftHandKey: 20
-  requireWindowFocus: 1
-  characterController: {fileID: 0}
-  simulator: {fileID: 0}
+  m_EditorClassIdentifier: Assembly-CSharp::PCObjectiveCompass
+--- !u!114 &763913979
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 700069340}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3966074fa40f50d45a8362964bdd1926, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::PCObjectivesHUD
+--- !u!114 &763913980
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 700069340}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ea5eb4d5761f3b443abe919c5a3375af, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::PlayerDangerFeedback
+  startBelow: 0.45
+  maxVolume: 0.8
+  maxVignetteAlpha: 0.55
+--- !u!114 &763913981
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 700069340}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: bdda14a1d84f7dd45bc69c42ede0da08, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::PlayerFootsteps
+  strideMeters: 0.8
+  volume: 0.35
 --- !u!1001 &765857240
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -40262,9 +40304,7 @@ MonoBehaviour:
   - "s\xEDgame"
   - sigame
   - vengan conmigo
-  - "por aqu\xED"
-  - por aqui
-  - sigan me
+  minimumConfidence: 1
   waitBackupKey: 30
   enableKeyboardBackupKey: 1
   backupTestKey: 36
@@ -42268,7 +42308,7 @@ RectTransform:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 939397204}
-  m_LocalRotation: {x: 0, y: 0, z: -0.81684846, w: 0.5768523}
+  m_LocalRotation: {x: 0, y: 0, z: -0.7942943, w: -0.60753316}
   m_LocalPosition: {x: 0, y: 0, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
@@ -51515,7 +51555,7 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0.5, y: 0.5}
   m_AnchorMax: {x: 0.5, y: 0.5}
-  m_AnchoredPosition: {x: -0.91352636, y: 0.43185973}
+  m_AnchoredPosition: {x: -0.91268307, y: 0.43185973}
   m_SizeDelta: {x: 410, y: 60}
   m_Pivot: {x: 0, y: 1}
 --- !u!114 &1206278280
@@ -69759,55 +69799,6 @@ CanvasRenderer:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1654812672}
   m_CullTransparentMesh: 1
---- !u!1 &1654966953
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 1654966955}
-  - component: {fileID: 1654966954}
-  m_Layer: 0
-  m_Name: PCControlsHintOverlay
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 1
---- !u!114 &1654966954
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1654966953}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 97cfede629510d641bbfafc5e9cf0b39, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::PCControlsHintOverlay
-  toggleKey: 94
-  autoHideAfterSeconds: 25
-  showContextHint: 1
-  panelColor: {r: 0, g: 0, b: 0, a: 0.68}
-  keyColor: {r: 1, g: 0.835, b: 0.29, a: 1}
---- !u!4 &1654966955
-Transform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1654966953}
-  serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 0, z: 0}
-  m_LocalScale: {x: 1, y: 1, z: 1}
-  m_ConstrainProportionsScale: 0
-  m_Children: []
-  m_Father: {fileID: 0}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1001 &1655290741
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -75733,7 +75724,7 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0.5, y: 0.5}
   m_AnchorMax: {x: 0.5, y: 0.5}
-  m_AnchoredPosition: {x: 0.92319816, y: 0.4514835}
+  m_AnchoredPosition: {x: 0.922368, y: 0.4514835}
   m_SizeDelta: {x: 300, y: 112}
   m_Pivot: {x: 1, y: 1}
 --- !u!114 &1795113274
@@ -77875,7 +77866,7 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0.5, y: 0.5}
   m_AnchorMax: {x: 0.5, y: 0.5}
-  m_AnchoredPosition: {x: 28, y: -14.032532}
+  m_AnchoredPosition: {x: 28, y: -21.784697}
   m_SizeDelta: {x: 82, y: 82}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &1865434941
@@ -79868,7 +79859,7 @@ RectTransform:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1942973922}
-  m_LocalRotation: {x: 0, y: 0, z: 0.106166475, w: -0.9943484}
+  m_LocalRotation: {x: 0, y: 0, z: -0.7397914, w: -0.6728364}
   m_LocalPosition: {x: 0, y: 0, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
@@ -89778,4 +89769,3 @@ SceneRoots:
   - {fileID: 278283889}
   - {fileID: 340565521}
   - {fileID: 824672659}
-  - {fileID: 1654966955}

@@ -1,10 +1,9 @@
 using UnityEngine;
 
 /// <summary>
-/// Footstep sounds for PC walking. One soft step is played every stride while the player moves
-/// (faster steps when running). The steps are short filtered-noise bursts generated at runtime.
+/// Footstep sounds for XR locomotion (works with XR Device Simulator and VR headsets).
+/// Plays a soft procedural step every stride while the player moves horizontally.
 /// </summary>
-[RequireComponent(typeof(PCPlayerLocomotion))]
 [DisallowMultipleComponent]
 public class PlayerFootsteps : MonoBehaviour
 {
@@ -15,15 +14,17 @@ public class PlayerFootsteps : MonoBehaviour
     [SerializeField, Range(0f, 1f)]
     private float volume = 0.35f;
 
-    private PCPlayerLocomotion locomotion;
+    private PlayerSmokeHealthHUD hud;
+    private Camera cachedCamera;
     private AudioSource source;
     private AudioClip[] clips;
+    private Vector3 lastPlanarPos;
+    private bool hasLastPos;
     private float distanceAccumulator;
     private int lastIndex = -1;
 
     private void Awake()
     {
-        locomotion = GetComponent<PCPlayerLocomotion>();
         source = gameObject.AddComponent<AudioSource>();
         source.spatialBlend = 0f;
         source.playOnAwake = false;
@@ -35,17 +36,65 @@ public class PlayerFootsteps : MonoBehaviour
         }
     }
 
+    private void OnEnable()
+    {
+        hasLastPos = false;
+    }
+
     private void Update()
     {
-        float speed = locomotion.CurrentSpeed;
+        if (hud == null)
+        {
+            hud = FindFirstObjectByType<PlayerSmokeHealthHUD>();
+        }
+
+        if (hud != null && (hud.IsIntroActive || hud.IsGameOver || hud.IsVictory))
+        {
+            hasLastPos = false;
+            return;
+        }
+
+        if (cachedCamera == null)
+        {
+            cachedCamera = Camera.main;
+        }
+
+        Vector3 currentWorld = cachedCamera != null ? cachedCamera.transform.position : transform.position;
+        Vector3 currentPlanar = new Vector3(currentWorld.x, 0f, currentWorld.z);
+
+        if (!hasLastPos)
+        {
+            lastPlanarPos = currentPlanar;
+            hasLastPos = true;
+            return;
+        }
+
+        float dt = Time.deltaTime;
+        if (dt <= 0.0001f)
+        {
+            return;
+        }
+
+        float stepDelta = Vector3.Distance(currentPlanar, lastPlanarPos);
+        lastPlanarPos = currentPlanar;
+
+        // Ignore teleports or scene resets.
+        if (stepDelta > 1.2f)
+        {
+            distanceAccumulator = 0f;
+            return;
+        }
+
+        float speed = stepDelta / dt;
         if (speed < 0.3f)
         {
             distanceAccumulator = strideMeters * 0.6f;
             return;
         }
 
-        distanceAccumulator += speed * Time.deltaTime;
-        float stride = locomotion.IsRunning ? strideMeters * 1.15f : strideMeters;
+        bool fastMove = speed > 3.1f;
+        distanceAccumulator += stepDelta;
+        float stride = fastMove ? strideMeters * 1.15f : strideMeters;
         if (distanceAccumulator < stride)
         {
             return;
@@ -61,7 +110,7 @@ public class PlayerFootsteps : MonoBehaviour
 
         lastIndex = index;
         source.pitch = Random.Range(0.9f, 1.1f);
-        source.PlayOneShot(clips[index], locomotion.IsRunning ? volume * 1.3f : volume);
+        source.PlayOneShot(clips[index], fastMove ? volume * 1.3f : volume);
     }
 
     private static AudioClip CreateStep(int seed)

@@ -3,26 +3,41 @@ using UnityEngine.UI;
 using UnityEngine.XR.Interaction.Toolkit.Interactables;
 
 /// <summary>
-/// Small on-screen compass for PC play: an arrow that rotates towards the current target
-/// (extinguisher, nearest fire, debris, survivors, then the exit) with the distance in meters.
-/// Built at runtime, so no scene setup is needed.
+/// World Space XR compass pinned to the player's camera below the Objectives HUD:
+/// points towards the current target (extinguisher, nearest fire, debris, survivors, then the exit) with distance in meters.
+/// Compatible with both VR headsets and XR Device Simulator without blocking XR rays.
 /// </summary>
 [DisallowMultipleComponent]
 public class PCObjectiveCompass : MonoBehaviour
 {
-    private const float RefreshSeconds = 0.15f;
+    private const float RefreshSeconds = 0.2f;
+    private const float HudDistance = 0.85f;
+    private const float ViewportX = 0.03f;
+    private const float ViewportY = 0.735f;
 
     private PlayerSmokeHealthHUD hud;
     private Camera cam;
+    private GameObject canvasGo;
     private GameObject panel;
     private RectTransform arrow;
     private Text label;
     private float nextRefresh;
     private bool built;
+    private bool hasActiveTarget;
+    private Vector3 currentTargetPos;
+    private string currentTargetName = string.Empty;
 
     private ExtinguisherController extinguisher;
     private XRGrabInteractable extinguisherGrab;
     private EvacuationGoalZone goal;
+
+    private void OnDestroy()
+    {
+        if (canvasGo != null)
+        {
+            Destroy(canvasGo);
+        }
+    }
 
     private void Update()
     {
@@ -41,28 +56,48 @@ public class PCObjectiveCompass : MonoBehaviour
         if (cam == null)
         {
             cam = Camera.main;
+            if (cam == null)
+            {
+                return;
+            }
         }
 
         if (!built)
         {
-            Build();
+            Build(cam);
         }
 
-        bool visible = hud != null && cam != null && !hud.IsIntroActive && !hud.IsGameOver && !hud.IsVictory;
-        if (visible && TryGetTarget(out Vector3 target, out string name))
+        bool hudAllows = hud != null && !hud.IsIntroActive && !hud.IsGameOver && !hud.IsVictory;
+        if (hudAllows && TryGetTarget(out Vector3 target, out string targetName))
         {
+            hasActiveTarget = true;
+            currentTargetPos = target;
+            currentTargetName = targetName;
             panel.SetActive(true);
-            Vector3 toTarget = target - cam.transform.position;
-            Vector3 flat = Vector3.ProjectOnPlane(toTarget, Vector3.up);
-            Vector3 fwd = Vector3.ProjectOnPlane(cam.transform.forward, Vector3.up);
-            float angle = flat.sqrMagnitude > 0.01f && fwd.sqrMagnitude > 0.01f ? Vector3.SignedAngle(fwd, flat, Vector3.up) : 0f;
-            arrow.localRotation = Quaternion.Euler(0f, 0f, -angle);
-            label.text = name + "\n" + flat.magnitude.ToString("0.0") + " m";
         }
         else
         {
+            hasActiveTarget = false;
             panel.SetActive(false);
         }
+    }
+
+    private void LateUpdate()
+    {
+        if (!built || !hasActiveTarget || cam == null || canvasGo == null)
+        {
+            return;
+        }
+
+        canvasGo.transform.position = cam.ViewportToWorldPoint(new Vector3(ViewportX, ViewportY, HudDistance));
+        canvasGo.transform.rotation = cam.transform.rotation;
+
+        Vector3 toTarget = currentTargetPos - cam.transform.position;
+        Vector3 flat = Vector3.ProjectOnPlane(toTarget, Vector3.up);
+        Vector3 fwd = Vector3.ProjectOnPlane(cam.transform.forward, Vector3.up);
+        float angle = flat.sqrMagnitude > 0.01f && fwd.sqrMagnitude > 0.01f ? Vector3.SignedAngle(fwd, flat, Vector3.up) : 0f;
+        arrow.localRotation = Quaternion.Euler(0f, 0f, -angle);
+        label.text = currentTargetName + "\n" + flat.magnitude.ToString("0.0") + " m";
     }
 
     private bool TryGetTarget(out Vector3 target, out string name)
@@ -80,15 +115,9 @@ public class PCObjectiveCompass : MonoBehaviour
             }
         }
 
-        if (extinguisher != null && (extinguisherGrab == null || !extinguisherGrab.isSelected))
-        {
-            target = extinguisher.transform.position;
-            name = "Extintor";
-            return true;
-        }
-
         float best = float.MaxValue;
         var fires = ExtinguishableFire.RegisteredFires;
+        bool anyActiveFire = false;
         for (int i = 0; i < fires.Count; i++)
         {
             ExtinguishableFire f = fires[i];
@@ -97,6 +126,7 @@ public class PCObjectiveCompass : MonoBehaviour
                 continue;
             }
 
+            anyActiveFire = true;
             float d = (f.transform.position - from).sqrMagnitude;
             if (d < best)
             {
@@ -106,8 +136,13 @@ public class PCObjectiveCompass : MonoBehaviour
             }
         }
 
-        if (name.Length > 0)
+        if (anyActiveFire)
         {
+            if (extinguisher != null && (extinguisherGrab == null || !extinguisherGrab.isSelected))
+            {
+                target = extinguisher.transform.position;
+                name = "Extintor";
+            }
             return true;
         }
 
@@ -133,6 +168,32 @@ public class PCObjectiveCompass : MonoBehaviour
             return true;
         }
 
+        EvacuationNPCGroupManager group = EvacuationNPCGroupManager.Instance;
+        if (group != null && !group.IsGroupFollowingPlayer && !group.HasGroupReachedSafeZone)
+        {
+            var npcs = FindObjectsByType<EvacuationNPCController>(FindObjectsInactive.Exclude);
+            for (int i = 0; i < npcs.Length; i++)
+            {
+                if (npcs[i] == null || npcs[i].CurrentState == EvacuationNPCController.NPCMovementState.ReachedSafeZone)
+                {
+                    continue;
+                }
+
+                float d = (npcs[i].transform.position - from).sqrMagnitude;
+                if (d < best)
+                {
+                    best = d;
+                    target = npcs[i].transform.position;
+                    name = "Supervivientes";
+                }
+            }
+
+            if (name.Length > 0)
+            {
+                return true;
+            }
+        }
+
         if (goal == null)
         {
             goal = FindFirstObjectByType<EvacuationGoalZone>();
@@ -148,29 +209,30 @@ public class PCObjectiveCompass : MonoBehaviour
         return false;
     }
 
-    private void Build()
+    private void Build(Camera targetCam)
     {
         built = true;
 
-        var canvasGo = new GameObject("PCCompassCanvas");
-        canvasGo.transform.SetParent(transform, false);
-        var canvas = canvasGo.AddComponent<Canvas>();
-        canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-        canvas.sortingOrder = 385;
-        var scaler = canvasGo.AddComponent<CanvasScaler>();
-        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-        scaler.referenceResolution = new Vector2(1920f, 1080f);
-        scaler.matchWidthOrHeight = 0.5f;
+        canvasGo = new GameObject("XRCompassCanvas", typeof(RectTransform), typeof(Canvas));
+        canvasGo.transform.SetParent(targetCam.transform, false);
+        canvasGo.transform.localScale = new Vector3(0.0005f, 0.0005f, 0.0005f);
+
+        var canvasRect = canvasGo.GetComponent<RectTransform>();
+        canvasRect.sizeDelta = new Vector2(380f, 185f);
+        canvasRect.pivot = new Vector2(0f, 1f);
+
+        var canvas = canvasGo.GetComponent<Canvas>();
+        canvas.renderMode = RenderMode.WorldSpace;
+        canvas.sortingOrder = 95;
 
         panel = new GameObject("Panel", typeof(RectTransform), typeof(Image));
         panel.transform.SetParent(canvasGo.transform, false);
         var rect = (RectTransform)panel.transform;
-        rect.anchorMin = rect.anchorMax = new Vector2(0f, 1f);
-        rect.pivot = new Vector2(0f, 1f);
-        rect.anchoredPosition = new Vector2(28f, -310f);
-        rect.sizeDelta = new Vector2(260f, 130f);
+        rect.anchorMin = Vector2.zero;
+        rect.anchorMax = Vector2.one;
+        rect.offsetMin = rect.offsetMax = Vector2.zero;
         var bg = panel.GetComponent<Image>();
-        bg.color = new Color(0f, 0f, 0f, 0.45f);
+        bg.color = new Color(0f, 0f, 0f, 0.48f);
         bg.raycastTarget = false;
 
         Font font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
@@ -178,11 +240,11 @@ public class PCObjectiveCompass : MonoBehaviour
         var arrowGo = new GameObject("Arrow", typeof(RectTransform), typeof(Text));
         arrowGo.transform.SetParent(panel.transform, false);
         arrow = (RectTransform)arrowGo.transform;
-        arrow.anchorMin = arrow.anchorMax = new Vector2(0.5f, 0.6f);
-        arrow.sizeDelta = new Vector2(100f, 100f);
+        arrow.anchorMin = arrow.anchorMax = new Vector2(0.5f, 0.63f);
+        arrow.sizeDelta = new Vector2(120f, 120f);
         var arrowText = arrowGo.GetComponent<Text>();
         arrowText.font = font;
-        arrowText.fontSize = 90;
+        arrowText.fontSize = 96;
         arrowText.horizontalOverflow = HorizontalWrapMode.Overflow;
         arrowText.verticalOverflow = VerticalWrapMode.Overflow;
         arrowText.fontStyle = FontStyle.Bold;
@@ -195,11 +257,11 @@ public class PCObjectiveCompass : MonoBehaviour
         labelGo.transform.SetParent(panel.transform, false);
         var lr = (RectTransform)labelGo.transform;
         lr.anchorMin = new Vector2(0f, 0f);
-        lr.anchorMax = new Vector2(1f, 0.3f);
+        lr.anchorMax = new Vector2(1f, 0.36f);
         lr.offsetMin = lr.offsetMax = Vector2.zero;
         label = labelGo.GetComponent<Text>();
         label.font = font;
-        label.fontSize = 24;
+        label.fontSize = 28;
         label.horizontalOverflow = HorizontalWrapMode.Overflow;
         label.verticalOverflow = VerticalWrapMode.Overflow;
         label.alignment = TextAnchor.MiddleCenter;
