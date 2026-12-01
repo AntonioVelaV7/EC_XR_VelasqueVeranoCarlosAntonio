@@ -489,9 +489,9 @@ public class EvacuationNPCGroupManager : MonoBehaviour
         {
             isSuccess = false;
             feedbackMessage = SurvivorRoomDoor.IsObstacleBlocking
-                ? "¡PUERTA BLOQUEADA! QUITA LA SILLA Y ABRE LA PUERTA"
-                : "¡ABRE LA PUERTA DE LA SALA PARA LIBERARLOS!";
-            Debug.Log("[EvacuationNPCGroupManager] Orden de voz rechazada: la puerta de la sala sigue cerrada.");
+                ? "¡SALA DE REUNIONES BLOQUEADA! QUITA LA SILLA ROJA Y ABRE SU PUERTA"
+                : "¡ABRE LA PUERTA DE LA SALA DE REUNIONES PARA LIBERAR A LOS SUPERVIVIENTES!";
+            Debug.Log("[EvacuationNPCGroupManager] Orden de voz rechazada: la puerta de la sala de reuniones sigue cerrada.");
             return false;
         }
 

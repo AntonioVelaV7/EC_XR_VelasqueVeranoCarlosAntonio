@@ -152,12 +152,12 @@ public class PCObjectiveCompass : MonoBehaviour
             if (roomDoor.IsBlockedByObstacle() && roomDoor.BlockingObstacle != null)
             {
                 target = roomDoor.BlockingObstacle.transform.position;
-                name = "Quitar silla";
+                name = "Silla (Sala)";
             }
             else
             {
                 target = roomDoor.DoorWorldCenter;
-                name = "Abrir puerta";
+                name = "Puerta (Sala)";
             }
             return true;
         }

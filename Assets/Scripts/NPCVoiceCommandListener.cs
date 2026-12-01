@@ -30,17 +30,12 @@ public class NPCVoiceCommandListener : MonoBehaviour
     private Camera playerCamera;
 
     [Header("Voice Recognition Settings")]
-    [Tooltip("Spoken Spanish phrases recognized by the microphone.")]
+    [Tooltip("Spoken Spanish phrases that command the survivors to follow the player.")]
     [SerializeField]
     private string[] voiceKeywords = new string[]
     {
-        "vamos",
-        "siganme",
         "síganme",
-        "vamos todos",
-        "siganme todos",
-        "síganme todos",
-        "vengan"
+        "vamos"
     };
 
     [Tooltip("Spoken Spanish phrases that tell the survivors to stop following and wait.")]
@@ -48,28 +43,23 @@ public class NPCVoiceCommandListener : MonoBehaviour
     private string[] waitKeywords = new string[]
     {
         "esperen",
-        "esperenme",
-        "espérenme",
-        "quietos",
-        "quédense aquí",
-        "quedense aqui",
-        "esperen aquí"
+        "quieto"
     };
 
-    [Tooltip("Extra follow phrases (with and without accents) added to the recognizer.")]
+    [Tooltip("Optional extra follow phrases added to the recognizer (leave empty to restrict strictly to voiceKeywords + waitKeywords).")]
     [SerializeField]
-    private string[] extraFollowKeywords = new string[]
-    {
-        "sígame",
-        "sigame",
-        "vengan conmigo"
-    };
+    private string[] extraFollowKeywords = new string[0];
 
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
-    [Tooltip("Minimum recognizer confidence. Low accepted unrelated speech (a test phrase 'hola buenos días' was heard as 'por aquí'), so Medium is used.")]
+    [Tooltip("Minimum recognizer confidence. Low works reliably across Spanish regional accents (e.g. es-PE on es-ES recognizer) with ambient alarm audio.")]
     [SerializeField]
-    private ConfidenceLevel minimumConfidence = ConfidenceLevel.Medium;
+    private ConfidenceLevel minimumConfidence = ConfidenceLevel.Low;
 #endif
+
+    [Tooltip("Minimum spoken phrase duration in seconds to ignore brief clicks or smoke-alarm beeps.")]
+    [Range(0f, 0.8f)]
+    [SerializeField]
+    private float minPhraseDurationSeconds = 0.22f;
 
     [Tooltip("Keyboard backup key to tell the survivors to wait (PC testing).")]
     [SerializeField]
@@ -323,15 +313,17 @@ public class NPCVoiceCommandListener : MonoBehaviour
 
         if (voiceKeywords == null || voiceKeywords.Length == 0)
         {
-            voiceKeywords = new string[] { "vamos", "siganme", "síganme" };
+            voiceKeywords = new string[] { "síganme", "vamos" };
         }
 
+        string[] activeKeywords = BuildKeywordList();
         if (keywordRecognizer == null)
         {
             try
             {
-                keywordRecognizer = new KeywordRecognizer(BuildKeywordList(), minimumConfidence);
+                keywordRecognizer = new KeywordRecognizer(activeKeywords, minimumConfidence);
                 keywordRecognizer.OnPhraseRecognized += OnPhraseRecognized;
+                PhraseRecognitionSystem.OnError += OnSpeechSystemError;
             }
             catch (System.Exception ex)
             {
@@ -347,7 +339,7 @@ public class NPCVoiceCommandListener : MonoBehaviour
             {
                 keywordRecognizer.Start();
                 isMicrophoneListening = true;
-                Debug.Log("[NPCVoiceCommandListener] Sistema de voz activo permanentemente. Escuchando: \"Vamos\" / \"Síganme\".");
+                Debug.Log(string.Format("[NPCVoiceCommandListener] Sistema de voz activo ({0}). Escuchando: [{1}].", minimumConfidence, string.Join(", ", activeKeywords)));
             }
             catch (System.Exception ex)
             {
@@ -372,6 +364,7 @@ public class NPCVoiceCommandListener : MonoBehaviour
     private void DisposeVoiceListener()
     {
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
+        PhraseRecognitionSystem.OnError -= OnSpeechSystemError;
         if (keywordRecognizer != null)
         {
             keywordRecognizer.OnPhraseRecognized -= OnPhraseRecognized;
@@ -387,8 +380,22 @@ public class NPCVoiceCommandListener : MonoBehaviour
     }
 
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
+    private void OnSpeechSystemError(SpeechError errorCode)
+    {
+        Debug.LogWarning("[NPCVoiceCommandListener] Error del subsistema de voz Windows: " + errorCode);
+    }
+
     private void OnPhraseRecognized(PhraseRecognizedEventArgs args)
     {
+        double durationSec = args.phraseDuration.TotalSeconds;
+        Debug.Log(string.Format("[NPCVoiceCommandListener] Micrófono detectó: \"{0}\" (confianza={1}, duración={2:F2}s)",
+            args.text, args.confidence, durationSec));
+
+        if (args.confidence == ConfidenceLevel.Rejected || durationSec < minPhraseDurationSeconds)
+        {
+            return;
+        }
+
         ProcessVoiceCommand(args.text);
     }
 #endif
