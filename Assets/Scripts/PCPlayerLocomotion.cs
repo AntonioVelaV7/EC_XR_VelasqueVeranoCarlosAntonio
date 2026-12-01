@@ -96,6 +96,9 @@ public class PCPlayerLocomotion : MonoBehaviour
     private bool wasManipulatingHands;
     private bool cursorNeedsLock = true;
     private bool lookCached;
+    private bool sensitivityLoaded;
+    private bool lookDirty;
+    private float lookScale = 1f;
     private bool lookEnabled = true;
     private float origLookX, origLookY;
 
@@ -401,15 +404,36 @@ public class PCPlayerLocomotion : MonoBehaviour
             lookCached = true;
         }
 
+        if (!sensitivityLoaded)
+        {
+            sensitivityLoaded = true;
+            lookScale = Mathf.Clamp(PlayerPrefs.GetFloat("PCLookScale", 1f), 0.3f, 3f);
+        }
+
+        Keyboard kb = Keyboard.current;
+        if (kb != null && (kb.pageDownKey.wasPressedThisFrame || kb.numpadMinusKey.wasPressedThisFrame
+            || kb.pageUpKey.wasPressedThisFrame || kb.numpadPlusKey.wasPressedThisFrame))
+        {
+            bool up = kb.pageUpKey.wasPressedThisFrame || kb.numpadPlusKey.wasPressedThisFrame;
+            lookScale = Mathf.Clamp(lookScale * (up ? 1.25f : 0.8f), 0.3f, 3f);
+            PlayerPrefs.SetFloat("PCLookScale", lookScale);
+            lookDirty = true;
+            if (hud != null)
+            {
+                hud.ShowHudNotification("Sensibilidad del mouse: " + Mathf.RoundToInt(lookScale * 100f) + "%", true, 1.5f);
+            }
+        }
+
         bool allowLook = Cursor.lockState == CursorLockMode.Locked;
-        if (allowLook == lookEnabled)
+        if (allowLook == lookEnabled && !lookDirty)
         {
             return;
         }
 
+        lookDirty = false;
         lookEnabled = allowLook;
-        simulator.mouseXRotateSensitivity = allowLook ? origLookX : 0f;
-        simulator.mouseYRotateSensitivity = allowLook ? origLookY : 0f;
+        simulator.mouseXRotateSensitivity = allowLook ? origLookX * lookScale : 0f;
+        simulator.mouseYRotateSensitivity = allowLook ? origLookY * lookScale : 0f;
     }
 
     private Transform GetReferenceTransform()

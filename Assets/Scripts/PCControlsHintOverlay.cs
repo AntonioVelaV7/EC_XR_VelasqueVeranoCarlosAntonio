@@ -215,7 +215,7 @@ public class PCControlsHintOverlay : MonoBehaviour
 
         Font font = Resources.GetBuiltinResource<Font>(FontPath);
 
-        helpPanel = CreatePanel("HelpPanel", new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(28f, 28f), new Vector2(560f, 440f));
+        helpPanel = CreatePanel("HelpPanel", new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(28f, 28f), new Vector2(560f, 480f));
         helpText = CreateText(helpPanel.transform, font, 22, TextAnchor.UpperLeft);
         helpText.text = BuildHelpText();
 
@@ -280,6 +280,7 @@ public class PCControlsHintOverlay : MonoBehaviour
         AppendRow(sb, "W A S D", "Moverse");
         AppendRow(sb, runKeyLabel + " (mantener)", "Correr");
         AppendRow(sb, "Mouse", "Mirar alrededor");
+        AppendRow(sb, "Re Pág / Av Pág", "Sensibilidad del mouse");
         AppendRow(sb, "Espacio (mantener)", "Mano derecha: moverla con el mouse");
         AppendRow(sb, leftHandLabel + " (mantener)", "Mano izquierda");
         AppendRow(sb, "Clic izquierdo", "Agarrar, rociar el extintor, pulsar botones");
