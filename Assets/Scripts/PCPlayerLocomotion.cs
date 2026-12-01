@@ -95,6 +95,9 @@ public class PCPlayerLocomotion : MonoBehaviour
     private UnityEngine.InputSystem.InputAction reboundAction;
     private bool wasManipulatingHands;
     private bool cursorNeedsLock = true;
+    private bool lookCached;
+    private bool lookEnabled = true;
+    private float origLookX, origLookY;
 
     private FieldInfo leftStateField;
     private FieldInfo rightStateField;
@@ -105,6 +108,11 @@ public class PCPlayerLocomotion : MonoBehaviour
         if (characterController == null)
         {
             characterController = GetComponent<CharacterController>();
+        }
+
+        if (GetComponent<PCMenuClicker>() == null)
+        {
+            gameObject.AddComponent<PCMenuClicker>();
         }
 
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
@@ -181,6 +189,13 @@ public class PCPlayerLocomotion : MonoBehaviour
 
         SetSimulatorBodyTranslation(true);
         planarVelocity = Vector3.zero;
+
+        if (lookCached && simulator != null)
+        {
+            simulator.mouseXRotateSensitivity = origLookX;
+            simulator.mouseYRotateSensitivity = origLookY;
+            lookEnabled = true;
+        }
     }
 
     /// <summary>Turns the simulator's own keyboard body translation off (we move the rig) or back on.</summary>
@@ -246,6 +261,7 @@ public class PCPlayerLocomotion : MonoBehaviour
 
         bool menuOpen = hud != null && (hud.IsIntroActive || hud.IsGameOver || hud.IsVictory);
         UpdateCursorLock(menuOpen);
+        UpdateMouseLook();
         bool blocked = menuOpen || manipulatingHands || (requireWindowFocus && !Application.isFocused);
 
         Keyboard kb = Keyboard.current;
@@ -340,6 +356,35 @@ public class PCPlayerLocomotion : MonoBehaviour
         }
 
         Cursor.visible = Cursor.lockState != CursorLockMode.Locked;
+    }
+
+    /// <summary>
+    /// The simulator turns the view with every mouse movement. While the cursor is free (menus, Esc) that would spin
+    /// the camera away whenever the player moves the mouse to click a button, so look-around is paused then.
+    /// </summary>
+    private void UpdateMouseLook()
+    {
+        if (simulator == null || !lockCursorWhilePlaying)
+        {
+            return;
+        }
+
+        if (!lookCached)
+        {
+            origLookX = simulator.mouseXRotateSensitivity;
+            origLookY = simulator.mouseYRotateSensitivity;
+            lookCached = true;
+        }
+
+        bool allowLook = Cursor.lockState == CursorLockMode.Locked;
+        if (allowLook == lookEnabled)
+        {
+            return;
+        }
+
+        lookEnabled = allowLook;
+        simulator.mouseXRotateSensitivity = allowLook ? origLookX : 0f;
+        simulator.mouseYRotateSensitivity = allowLook ? origLookY : 0f;
     }
 
     private Transform GetReferenceTransform()
