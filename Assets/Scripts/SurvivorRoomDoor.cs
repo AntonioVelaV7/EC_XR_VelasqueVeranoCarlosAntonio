@@ -255,7 +255,7 @@ public class SurvivorRoomDoor : MonoBehaviour
                 }
                 if (playerHud != null)
                 {
-                    playerHud.ShowHudNotification("¡LA PUERTA ESTÁ BLOQUEADA! MUEVE LA SILLA PRIMERO", false, 2.5f);
+                    playerHud.ShowHudNotification("¡PUERTA DE LA SALA BLOQUEADA! QUITA LA SILLA ROJA PRIMERO", false, 2.5f);
                 }
                 return;
             }
