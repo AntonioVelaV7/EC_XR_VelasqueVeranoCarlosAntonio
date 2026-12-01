@@ -23,6 +23,8 @@ public class PCObjectiveCompass : MonoBehaviour
     private ExtinguisherController extinguisher;
     private XRGrabInteractable extinguisherGrab;
     private EvacuationGoalZone goal;
+    private EvacuationDebrisItem[] debrisCache = new EvacuationDebrisItem[0];
+    private float nextCacheRefresh;
 
     private void Update()
     {
@@ -111,7 +113,13 @@ public class PCObjectiveCompass : MonoBehaviour
             return true;
         }
 
-        var debris = FindObjectsByType<EvacuationDebrisItem>(FindObjectsInactive.Exclude);
+        if (Time.unscaledTime >= nextCacheRefresh)
+        {
+            nextCacheRefresh = Time.unscaledTime + 3f;
+            debrisCache = FindObjectsByType<EvacuationDebrisItem>(FindObjectsInactive.Exclude);
+        }
+
+        var debris = debrisCache;
         for (int i = 0; i < debris.Length; i++)
         {
             if (debris[i] == null || !debris[i].IsLodgedInInitialPile)

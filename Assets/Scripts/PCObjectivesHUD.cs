@@ -17,6 +17,9 @@ public class PCObjectivesHUD : MonoBehaviour
     private float nextRefresh;
     private bool built;
     private readonly StringBuilder sb = new StringBuilder(256);
+    private EvacuationDebrisItem[] debrisCache = new EvacuationDebrisItem[0];
+    private EvacuationNPCController[] npcCache = new EvacuationNPCController[0];
+    private float nextCacheRefresh;
 
     private void Update()
     {
@@ -57,11 +60,18 @@ public class PCObjectivesHUD : MonoBehaviour
             }
         }
 
+        if (Time.unscaledTime >= nextCacheRefresh)
+        {
+            nextCacheRefresh = Time.unscaledTime + 3f;
+            debrisCache = FindObjectsByType<EvacuationDebrisItem>(FindObjectsInactive.Exclude);
+            npcCache = FindObjectsByType<EvacuationNPCController>(FindObjectsInactive.Exclude);
+        }
+
         int debris = 0;
-        var items = FindObjectsByType<EvacuationDebrisItem>(FindObjectsInactive.Exclude);
+        var items = debrisCache;
         for (int i = 0; i < items.Length; i++)
         {
-            if (items[i] != null && items[i].IsLodgedInInitialPile)
+            if (items[i] != null && items[i].isActiveAndEnabled && items[i].IsLodgedInInitialPile)
             {
                 debris++;
             }
@@ -69,9 +79,14 @@ public class PCObjectivesHUD : MonoBehaviour
 
         int total = 0;
         int safe = 0;
-        var npcs = FindObjectsByType<EvacuationNPCController>(FindObjectsInactive.Exclude);
+        var npcs = npcCache;
         for (int i = 0; i < npcs.Length; i++)
         {
+            if (npcs[i] == null)
+            {
+                continue;
+            }
+
             total++;
             if (npcs[i].CurrentState == EvacuationNPCController.NPCMovementState.ReachedSafeZone)
             {
