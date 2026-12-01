@@ -52,8 +52,25 @@ public class ExtinguishableFire : MonoBehaviour
     private readonly Dictionary<AudioSource, float> initialAudioVolumes = new Dictionary<AudioSource, float>();
     private Collider[] cachedAllColliders;
 
+    // Spread / growth state (runtime only). A fire spawned by FireSpreadManager starts small and grows to full size.
+    private float growthFactor = 1f;
+    private float growthDuration = 1f;
+    private bool isSpawnedClone;
+
     private static readonly List<ExtinguishableFire> AllFires = new List<ExtinguishableFire>();
     public static IReadOnlyList<ExtinguishableFire> RegisteredFires => AllFires;
+
+    /// <summary>Raised after every fire has been reset (e.g. on Retry), so spread systems can restart their timers.</summary>
+    public static event System.Action AllFiresReset;
+
+    /// <summary>Normalized remaining fire intensity (1 = untouched, 0 = out).</summary>
+    public float HealthRatio => maxHealth > 0f ? Mathf.Clamp01(currentHealth / maxHealth) : 0f;
+
+    /// <summary>Growth progress of a freshly spawned fire (1 = fully grown).</summary>
+    public float GrowthFactor => growthFactor;
+
+    /// <summary>True when this fire was created at runtime by the fire spread system.</summary>
+    public bool IsSpawnedClone => isSpawnedClone;
 
     #region Properties
     public float MaxHealth
@@ -136,9 +153,102 @@ public class ExtinguishableFire : MonoBehaviour
         }
 
         float healthRatio = Mathf.Clamp01(currentHealth / maxHealth);
+
+        if (growthFactor < 1f)
+        {
+            growthFactor = Mathf.MoveTowards(growthFactor, 1f, Time.deltaTime / growthDuration);
+            ApplyVisualIntensity(healthRatio * growthFactor);
+        }
+
         float noise = Mathf.PerlinNoise(Time.time * 7.5f, transform.position.x * 3.1f + transform.position.z * 5.7f);
         float flickerMultiplier = Mathf.Lerp(0.82f, 1.18f, noise);
-        fireLight.intensity = baseLightIntensity * healthRatio * flickerMultiplier;
+        fireLight.intensity = baseLightIntensity * healthRatio * growthFactor * flickerMultiplier;
+    }
+
+    /// <summary>
+    /// Applies scale, light, particle emission and SFX volume proportional to <paramref name="factor"/> (0..1).
+    /// </summary>
+    private void ApplyVisualIntensity(float factor)
+    {
+        transform.localScale = initialScale * factor;
+
+        if (fireLight != null)
+        {
+            fireLight.intensity = baseLightIntensity * factor;
+        }
+
+        if (childParticleSystems != null)
+        {
+            for (int i = 0; i < childParticleSystems.Length; i++)
+            {
+                ParticleSystem ps = childParticleSystems[i];
+                if (ps != null && initialEmissionRates.TryGetValue(ps, out float baseRate))
+                {
+                    var emission = ps.emission;
+                    emission.rateOverTimeMultiplier = baseRate * factor;
+                }
+            }
+        }
+
+        if (fireAudioSources != null)
+        {
+            for (int i = 0; i < fireAudioSources.Length; i++)
+            {
+                AudioSource aud = fireAudioSources[i];
+                if (aud != null)
+                {
+                    float baseVol = initialAudioVolumes.TryGetValue(aud, out float v) ? v : 1f;
+                    aud.volume = baseVol * factor;
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Prepares a freshly instantiated copy of <paramref name="source"/> as a new, small fire that grows over
+    /// <paramref name="growSeconds"/>. Copies the source's cached full-size baselines so the new fire
+    /// grows to the same size even if the source was being extinguished when cloned.
+    /// </summary>
+    public void InitializeAsSpawnedCopy(ExtinguishableFire source, float startFactor, float growSeconds)
+    {
+        EnsureInitialized();
+
+        if (source != null)
+        {
+            if (source.initialScale != Vector3.zero)
+            {
+                initialScale = source.initialScale;
+            }
+
+            CopyBaselines(source.childParticleSystems, childParticleSystems, source.initialEmissionRates, initialEmissionRates);
+            CopyBaselines(source.fireAudioSources, fireAudioSources, source.initialAudioVolumes, initialAudioVolumes);
+            baseLightIntensity = source.baseLightIntensity;
+        }
+
+        isSpawnedClone = true;
+        ResetFire();
+
+        growthDuration = Mathf.Max(0.01f, growSeconds);
+        growthFactor = Mathf.Clamp(startFactor, 0.05f, 1f);
+        ApplyVisualIntensity(growthFactor);
+    }
+
+    private static void CopyBaselines<T>(T[] sourceItems, T[] targetItems, Dictionary<T, float> sourceValues, Dictionary<T, float> targetValues)
+        where T : Object
+    {
+        if (sourceItems == null || targetItems == null)
+        {
+            return;
+        }
+
+        int count = Mathf.Min(sourceItems.Length, targetItems.Length);
+        for (int i = 0; i < count; i++)
+        {
+            if (targetItems[i] != null && sourceItems[i] != null && sourceValues.TryGetValue(sourceItems[i], out float value))
+            {
+                targetValues[targetItems[i]] = value;
+            }
+        }
     }
 
     private void EnsureInitialized()
@@ -221,37 +331,8 @@ public class ExtinguishableFire : MonoBehaviour
 
         float healthPercent = Mathf.Clamp01(currentHealth / maxHealth);
 
-        // 1. Proportional local scale reduction
-        transform.localScale = initialScale * healthPercent;
-
-        // 2. Proportional light dimming
-        if (fireLight != null)
-        {
-            fireLight.intensity = baseLightIntensity * healthPercent;
-        }
-
-        // 3. Proportional particle emission modulation
-        foreach (var ps in childParticleSystems)
-        {
-            if (ps != null && initialEmissionRates.TryGetValue(ps, out float baseRate))
-            {
-                var emission = ps.emission;
-                emission.rateOverTimeMultiplier = baseRate * healthPercent;
-            }
-        }
-
-        // 4. Proportional fire SFX volume attenuation
-        if (fireAudioSources != null)
-        {
-            foreach (var aud in fireAudioSources)
-            {
-                if (aud != null)
-                {
-                    float baseVol = initialAudioVolumes.TryGetValue(aud, out float v) ? v : 1f;
-                    aud.volume = baseVol * healthPercent;
-                }
-            }
-        }
+        // 1-4. Proportional scale, light, particle emission and SFX volume (includes growth of freshly spawned fires)
+        ApplyVisualIntensity(healthPercent * growthFactor);
 
         // 5. Complete extinction trigger
         if (currentHealth <= 0f)
@@ -400,6 +481,7 @@ public class ExtinguishableFire : MonoBehaviour
 
         isExtinguished = false;
         currentHealth = maxHealth;
+        growthFactor = 1f;
         transform.localScale = initialScale;
 
         if (fireLight != null)
@@ -462,17 +544,30 @@ public class ExtinguishableFire : MonoBehaviour
     /// </summary>
     public static void ResetAllFires()
     {
-        for (int i = 0; i < AllFires.Count; i++)
+        // Iterate backwards: fires spawned by the spread system are removed and destroyed on reset.
+        for (int i = AllFires.Count - 1; i >= 0; i--)
         {
             ExtinguishableFire fire = AllFires[i];
-            if (fire != null)
+            if (fire == null)
             {
-                if (!fire.gameObject.activeSelf)
-                {
-                    fire.gameObject.SetActive(true);
-                }
-                fire.ResetFire();
+                AllFires.RemoveAt(i);
+                continue;
             }
+
+            if (fire.isSpawnedClone)
+            {
+                AllFires.RemoveAt(i);
+                Destroy(fire.gameObject);
+                continue;
+            }
+
+            if (!fire.gameObject.activeSelf)
+            {
+                fire.gameObject.SetActive(true);
+            }
+            fire.ResetFire();
         }
+
+        AllFiresReset?.Invoke();
     }
 }
