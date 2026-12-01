@@ -62,11 +62,14 @@ public class NPCVoiceCommandListener : MonoBehaviour
     {
         "sígame",
         "sigame",
-        "vengan conmigo",
-        "por aquí",
-        "por aqui",
-        "sigan me"
+        "vengan conmigo"
     };
+
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
+    [Tooltip("Minimum recognizer confidence. Low accepted unrelated speech (a test phrase 'hola buenos días' was heard as 'por aquí'), so Medium is used.")]
+    [SerializeField]
+    private ConfidenceLevel minimumConfidence = ConfidenceLevel.Medium;
+#endif
 
     [Tooltip("Keyboard backup key to tell the survivors to wait (PC testing).")]
     [SerializeField]
@@ -327,7 +330,7 @@ public class NPCVoiceCommandListener : MonoBehaviour
         {
             try
             {
-                keywordRecognizer = new KeywordRecognizer(BuildKeywordList(), ConfidenceLevel.Low);
+                keywordRecognizer = new KeywordRecognizer(BuildKeywordList(), minimumConfidence);
                 keywordRecognizer.OnPhraseRecognized += OnPhraseRecognized;
             }
             catch (System.Exception ex)
