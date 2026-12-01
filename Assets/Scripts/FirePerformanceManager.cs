@@ -17,6 +17,15 @@ public class FirePerformanceManager : MonoBehaviour
     [SerializeField]
     private int maxAudibleFires = 4;
 
+    [Header("Smoke Columns")]
+    [Tooltip("How many fires (closest to the player) keep their full smoke columns.")]
+    [SerializeField]
+    private int maxFullSmokeFires = 2;
+
+    [Tooltip("Smoke column density for the remaining fires (0.05..1).")]
+    [SerializeField, Range(0.05f, 1f)]
+    private float reducedSmoke = 0.3f;
+
     [Header("Particle Level Of Detail")]
     [Tooltip("Beyond this distance (m) a fire emits only 'farEmission' of its particles.")]
     [SerializeField]
@@ -96,7 +105,9 @@ public class FirePerformanceManager : MonoBehaviour
 
             // Also follow the global particle budget chosen by AdaptiveParticleQuality (slow frames -> fewer flames).
             emission *= Mathf.Lerp(0.5f, 1f, AdaptiveParticleQuality.Quality);
-            fire.SetPerformanceLevel(rank < maxRealtimeLights, rank < maxAudibleFires, emission);
+            // The big smoke columns are the costliest particles: only the closest fires keep them at full density.
+            float smoke = rank < maxFullSmokeFires ? 1f : reducedSmoke;
+            fire.SetPerformanceLevel(rank < maxRealtimeLights, rank < maxAudibleFires, emission, smoke);
         }
     }
 }

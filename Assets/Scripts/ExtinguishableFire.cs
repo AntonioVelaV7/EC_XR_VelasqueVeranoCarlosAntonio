@@ -83,6 +83,8 @@ public class ExtinguishableFire : MonoBehaviour
 
     private float lastSprayTime = -999f;
     private float emissionQuality = 1f;
+    private float smokeQuality = 1f;
+    private bool[] smokeFlags;
     private bool lightCulled;
     private bool audioCulled;
     private GameObject navObstacleObject;
@@ -133,11 +135,12 @@ public class ExtinguishableFire : MonoBehaviour
     }
 
     /// <summary>Called by the VR performance manager: far fires drop their light, audio and part of their particles.</summary>
-    public void SetPerformanceLevel(bool lightEnabled, bool audioEnabled, float emissionFactor)
+    public void SetPerformanceLevel(bool lightEnabled, bool audioEnabled, float emissionFactor, float smokeFactor = 1f)
     {
         lightCulled = !lightEnabled;
         audioCulled = !audioEnabled;
         emissionQuality = Mathf.Clamp(emissionFactor, 0.1f, 1f);
+        smokeQuality = Mathf.Clamp(smokeFactor, 0.05f, 1f);
 
         if (isExtinguished)
         {
@@ -327,13 +330,25 @@ public class ExtinguishableFire : MonoBehaviour
 
         if (childParticleSystems != null)
         {
+            if (smokeFlags == null || smokeFlags.Length != childParticleSystems.Length)
+            {
+                // Cached once: Object.name allocates a string on every call.
+                smokeFlags = new bool[childParticleSystems.Length];
+                for (int k = 0; k < childParticleSystems.Length; k++)
+                {
+                    smokeFlags[k] = childParticleSystems[k] != null && childParticleSystems[k].name.StartsWith("Smoke");
+                }
+            }
+
             for (int i = 0; i < childParticleSystems.Length; i++)
             {
                 ParticleSystem ps = childParticleSystems[i];
                 if (ps != null && initialEmissionRates.TryGetValue(ps, out float baseRate))
                 {
                     var emission = ps.emission;
-                    emission.rateOverTimeMultiplier = baseRate * factor * emissionQuality;
+                    // The big smoke columns of a fire are the most expensive particles (overdraw): thin them separately.
+                    float quality = emissionQuality * (smokeFlags[i] ? smokeQuality : 1f);
+                    emission.rateOverTimeMultiplier = baseRate * factor * quality;
                 }
             }
         }
@@ -652,7 +667,7 @@ public class ExtinguishableFire : MonoBehaviour
                     emission.enabled = true;
                     if (initialEmissionRates.TryGetValue(ps, out float baseRate))
                     {
-                        emission.rateOverTimeMultiplier = baseRate * emissionQuality;
+                        emission.rateOverTimeMultiplier = baseRate * emissionQuality * (ps.name.StartsWith("Smoke") ? smokeQuality : 1f);
                     }
                     ps.Clear(true);
                     ps.Play(true);
