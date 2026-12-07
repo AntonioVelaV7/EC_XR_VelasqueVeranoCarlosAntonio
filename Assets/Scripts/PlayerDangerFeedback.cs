@@ -18,7 +18,14 @@ public class PlayerDangerFeedback : MonoBehaviour
     [SerializeField, Range(0f, 0.8f)]
     private float maxVignetteAlpha = 0.55f;
 
+    [Tooltip("Max alpha of the orange edge glow while the fire is burning the player.")]
+    [SerializeField, Range(0f, 0.9f)]
+    private float maxBurnVignetteAlpha = 0.6f;
+
     private const float VignetteDistance = 0.36f;
+    private static readonly Color LowOxygenColor = new Color(0.85f, 0f, 0f);
+    private static readonly Color BurnColor = new Color(1.0f, 0.32f, 0.02f);
+    private float burnSmoothed;
 
     private PlayerSmokeHealthHUD hud;
     private Camera cam;
@@ -87,15 +94,25 @@ public class PlayerDangerFeedback : MonoBehaviour
         }
 
         pulse = Mathf.MoveTowards(pulse, 0f, Time.deltaTime * 3.5f);
+
+        // Fire burn: warm orange flickering glow at the edges while standing on / too close to the flames.
+        float burnTarget = active ? hud.CurrentFireBurnIntensity : 0f;
+        burnSmoothed = Mathf.MoveTowards(burnSmoothed, burnTarget, Time.deltaTime * (burnTarget > burnSmoothed ? 4f : 1.5f));
+
         if (vignette != null)
         {
-            float alpha = danger * maxVignetteAlpha * Mathf.Lerp(0.55f, 1f, pulse);
+            float oxygenAlpha = danger * maxVignetteAlpha * Mathf.Lerp(0.55f, 1f, pulse);
+            float flicker = Mathf.Lerp(0.75f, 1.1f, Mathf.PerlinNoise(Time.time * 8f, 0.21f));
+            float burnAlpha = burnSmoothed > 0.02f ? Mathf.Clamp01(burnSmoothed * maxBurnVignetteAlpha * flicker) : 0f;
+
+            float alpha = Mathf.Max(oxygenAlpha, burnAlpha);
             bool visible = alpha > 0.005f;
             vignette.enabled = visible;
             if (visible)
             {
                 UpdateVignetteSize();
-                Color c = vignette.color;
+                float burnWeight = burnAlpha / Mathf.Max(0.0001f, oxygenAlpha + burnAlpha);
+                Color c = Color.Lerp(LowOxygenColor, BurnColor, burnWeight);
                 c.a = alpha;
                 vignette.color = c;
             }

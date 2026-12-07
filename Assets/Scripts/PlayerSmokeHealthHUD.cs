@@ -7,8 +7,11 @@ using UnityEngine.EventSystems;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 using UnityEngine.XR.Interaction.Toolkit;
+using UnityEngine.XR.Interaction.Toolkit.Inputs.Simulation;
 using UnityEngine.XR.Interaction.Toolkit.Interactables;
 using UnityEngine.XR.Interaction.Toolkit.Interactors;
+using UnityEngine.XR.Interaction.Toolkit.Locomotion;
+using UnityEngine.XR.Interaction.Toolkit.Locomotion.Turning;
 using UnityEngine.XR.Interaction.Toolkit.UI;
 
 /// <summary>
@@ -35,15 +38,26 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
     [SerializeField]
     private float baseDrainRate = 4.0f;
 
-    [Tooltip("Extra life units lost per second when standing right next to the flames (scaled by proximity).")]
-    [SerializeField]
-    private float heatDrainRate = 9.0f;
-
     [Tooltip("Oxygen/life units recovered per second when the player leaves the smoke-filled office.")]
     [SerializeField]
     private float outsideRecoveryRate = 4.0f;
 
+    [Header("Fire Burn Damage (adds on top of smoke)")]
+    [Tooltip("Life units lost per second while standing ON / INSIDE the flames (300 = full life, 18 = ~6%/s).")]
+    [SerializeField]
+    private float fireDirectBurnDrainRate = 18f;
+
+    [Tooltip("Max life units lost per second when too close to the flames (scaled by proximity, ~3%/s at the edge of the flames).")]
+    [SerializeField]
+    private float fireProximityDrainRate = 10f;
+
     private float nextHeatWarningTime;
+
+    /// <summary>Current burn intensity from nearby fires (0 = safe, 1 = inside full flames).</summary>
+    public float CurrentFireBurnIntensity { get; private set; }
+
+    /// <summary>True while the player is standing on / inside the flames.</summary>
+    public bool IsStandingInFlames { get; private set; }
 
     [Header("Smoke Cough Audio (Every 25% Life Lost)")]
     [Tooltip("AudioSource on Main Camera playing the player's cough sound (non-looping).")]
@@ -390,6 +404,9 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
     private Quaternion initialRightCtrlLocalRot = Quaternion.identity;
     private Vector3 initialExtinguisherPos = new Vector3(-4.798f, 1.031f, 3.828f);
     private Quaternion initialExtinguisherRot = Quaternion.Euler(270f, 180f, 0f);
+    private float initialCharacterControllerHeight = 1.36144f;
+    private XRCharacterControllerGuard ccGuard;
+    private LocomotionProvider[] cachedMovementProviders;
 
     // XRDeviceSimulator reflection cache
     private Component xrSimulatorComp;
@@ -397,6 +414,8 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
     private FieldInfo hmdStateField;
     private FieldInfo leftCtrlStateField;
     private FieldInfo rightCtrlStateField;
+    private FieldInfo leftHandStateField;
+    private FieldInfo rightHandStateField;
     private FieldInfo centerEyeEulerField;
     private FieldInfo leftCtrlEulerField;
     private FieldInfo rightCtrlEulerField;
@@ -404,11 +423,23 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
     private FieldInfo triggerInputField;
     private FieldInfo primaryButtonInputField;
     private FieldInfo secondaryButtonInputField;
+    private FieldInfo menuInputField;
+    private FieldInfo primary2DAxisClickInputField;
+    private FieldInfo secondary2DAxisClickInputField;
+    private FieldInfo axis2DInputField;
+    private FieldInfo restingHandAxis2DInputField;
+    private FieldInfo manipulatedRestingHandAxis2DField;
+    private FieldInfo kbXTranslateInputField;
+    private FieldInfo kbYTranslateInputField;
+    private FieldInfo kbZTranslateInputField;
     private MethodInfo applyHmdStateMethod;
     private MethodInfo applyCtrlStateMethod;
+    private MethodInfo applyHandStateMethod;
     private object initialHmdState;
     private object initialLeftCtrlState;
     private object initialRightCtrlState;
+    private object initialLeftHandState;
+    private object initialRightHandState;
     private Vector3 initialCenterEyeEuler;
     private Vector3 initialLeftCtrlEuler;
     private Vector3 initialRightCtrlEuler;
@@ -540,6 +571,7 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
         {
             isIntroActive = false;
             SetIntroBriefingVisible(false, 0);
+            SetPlayerMovementProvidersEnabled(true);
         }
     }
 
@@ -557,6 +589,7 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
     private void OnDisable()
     {
         UnbindRetryEvents();
+        SetPlayerMovementProvidersEnabled(true);
         SetExteriorCityVisible(true, true);
         if (outdoorDaylightSun != null) outdoorDaylightSun.enabled = true;
         if (outdoorDaylightSkyFill != null) outdoorDaylightSkyFill.enabled = true;
@@ -813,6 +846,12 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
         SetIntroBriefingVisible(false, 0);
 
         isIntroActive = false;
+        SetPlayerMovementProvidersEnabled(true);
+        if (ccGuard != null)
+        {
+            ccGuard.EnsureSafeCharacterControllerParameters();
+            ccGuard.ClearPendingBodyTransformations();
+        }
         currentOxygen = maxOxygen;
         isPlayerInSmokeZone = CheckPlayerInsideOfficeSmoke();
         ResetEvacuationTimer();
@@ -859,6 +898,11 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
     {
         EnsureReferences();
         isIntroActive = true;
+        SetPlayerMovementProvidersEnabled(false);
+        if (ccGuard != null)
+        {
+            ccGuard.ClearPendingBodyTransformations();
+        }
         currentOxygen = maxOxygen;
         isEvacuationTimerRunning = false;
         lastIntroActionRealtime = Time.unscaledTime;
@@ -910,6 +954,21 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
         {
             initialPlayerPos = xrOriginTransform.position;
             initialPlayerRot = xrOriginTransform.rotation;
+
+            ccGuard = xrOriginTransform.GetComponent<XRCharacterControllerGuard>();
+            if (ccGuard == null && Application.isPlaying)
+            {
+                ccGuard = xrOriginTransform.gameObject.AddComponent<XRCharacterControllerGuard>();
+            }
+
+            CharacterController cc = xrOriginTransform.GetComponent<CharacterController>();
+            if (cc != null)
+            {
+                initialCharacterControllerHeight = cc.height > 0.6f ? cc.height : 1.36144f;
+            }
+
+            CacheMovementProviders();
+
             Transform camOffset = xrOriginTransform.Find("Camera Offset");
             if (camOffset != null)
             {
@@ -938,6 +997,12 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
             initialCameraLocalRot = playerCamera.transform.localRotation;
         }
 
+        // Protect against OpenXR Floor tracking zeroing Camera Offset before simulator applies eye height
+        if ((initialCameraOffsetLocalPos.y + initialCameraLocalPos.y) < 0.35f)
+        {
+            initialCameraOffsetLocalPos.y = 1.36144f;
+        }
+
         if (extinguisher != null)
         {
             initialExtinguisherPos = extinguisher.transform.position;
@@ -958,6 +1023,8 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
                 hmdStateField = simType.GetField("m_HMDState", flags);
                 leftCtrlStateField = simType.GetField("m_LeftControllerState", flags);
                 rightCtrlStateField = simType.GetField("m_RightControllerState", flags);
+                leftHandStateField = simType.GetField("m_LeftHandState", flags);
+                rightHandStateField = simType.GetField("m_RightHandState", flags);
                 centerEyeEulerField = simType.GetField("m_CenterEyeEuler", flags);
                 leftCtrlEulerField = simType.GetField("m_LeftControllerEuler", flags);
                 rightCtrlEulerField = simType.GetField("m_RightControllerEuler", flags);
@@ -965,10 +1032,21 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
                 triggerInputField = simType.GetField("m_TriggerInput", flags);
                 primaryButtonInputField = simType.GetField("m_PrimaryButtonInput", flags);
                 secondaryButtonInputField = simType.GetField("m_SecondaryButtonInput", flags);
+                menuInputField = simType.GetField("m_MenuInput", flags);
+                primary2DAxisClickInputField = simType.GetField("m_Primary2DAxisClickInput", flags);
+                secondary2DAxisClickInputField = simType.GetField("m_Secondary2DAxisClickInput", flags);
+                axis2DInputField = simType.GetField("m_Axis2DInput", flags);
+                restingHandAxis2DInputField = simType.GetField("m_RestingHandAxis2DInput", flags);
+                manipulatedRestingHandAxis2DField = simType.GetField("m_ManipulatedRestingHandAxis2D", flags);
+                kbXTranslateInputField = simType.GetField("m_KeyboardXTranslateInput", flags);
+                kbYTranslateInputField = simType.GetField("m_KeyboardYTranslateInput", flags);
+                kbZTranslateInputField = simType.GetField("m_KeyboardZTranslateInput", flags);
 
                 if (hmdStateField != null) initialHmdState = hmdStateField.GetValue(xrSimulatorComp);
                 if (leftCtrlStateField != null) initialLeftCtrlState = leftCtrlStateField.GetValue(xrSimulatorComp);
                 if (rightCtrlStateField != null) initialRightCtrlState = rightCtrlStateField.GetValue(xrSimulatorComp);
+                if (leftHandStateField != null) initialLeftHandState = leftHandStateField.GetValue(xrSimulatorComp);
+                if (rightHandStateField != null) initialRightHandState = rightHandStateField.GetValue(xrSimulatorComp);
                 if (centerEyeEulerField != null) initialCenterEyeEuler = (Vector3)centerEyeEulerField.GetValue(xrSimulatorComp);
                 if (leftCtrlEulerField != null) initialLeftCtrlEuler = (Vector3)leftCtrlEulerField.GetValue(xrSimulatorComp);
                 if (rightCtrlEulerField != null) initialRightCtrlEuler = (Vector3)rightCtrlEulerField.GetValue(xrSimulatorComp);
@@ -980,10 +1058,62 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
                 BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
                 applyHmdStateMethod = lcType.GetMethod("ApplyHMDState", flags);
                 applyCtrlStateMethod = lcType.GetMethod("ApplyControllerState", flags);
+                applyHandStateMethod = lcType.GetMethod("ApplyHandState", flags);
             }
         }
 
         initialTransformsCached = true;
+    }
+
+    private void CacheMovementProviders()
+    {
+        if (xrOriginTransform == null || (cachedMovementProviders != null && cachedMovementProviders.Length > 0))
+        {
+            return;
+        }
+
+        LocomotionProvider[] allProviders = xrOriginTransform.GetComponentsInChildren<LocomotionProvider>(false);
+        List<LocomotionProvider> moveList = new List<LocomotionProvider>();
+        for (int i = 0; i < allProviders.Length; i++)
+        {
+            LocomotionProvider p = allProviders[i];
+            if (p == null || !p.gameObject.activeInHierarchy)
+            {
+                continue;
+            }
+
+            // Keep Turn and Gravity untouched; only gate positional locomotion (DynamicMove, Teleportation, Climb)
+            if (p is ContinuousTurnProvider || p is SnapTurnProvider || p.GetType().Name.Contains("Gravity"))
+            {
+                continue;
+            }
+
+            moveList.Add(p);
+        }
+
+        cachedMovementProviders = moveList.ToArray();
+    }
+
+    private void SetPlayerMovementProvidersEnabled(bool enableMovement)
+    {
+        if (!Application.isPlaying)
+        {
+            return;
+        }
+
+        CacheMovementProviders();
+        if (cachedMovementProviders == null)
+        {
+            return;
+        }
+
+        for (int i = 0; i < cachedMovementProviders.Length; i++)
+        {
+            if (cachedMovementProviders[i] != null)
+            {
+                cachedMovementProviders[i].enabled = enableMovement;
+            }
+        }
     }
 
     private void ClearXRSimulatorHeldButtons()
@@ -997,22 +1127,100 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
         if (triggerInputField != null) triggerInputField.SetValue(xrSimulatorComp, false);
         if (primaryButtonInputField != null) primaryButtonInputField.SetValue(xrSimulatorComp, false);
         if (secondaryButtonInputField != null) secondaryButtonInputField.SetValue(xrSimulatorComp, false);
+        if (menuInputField != null) menuInputField.SetValue(xrSimulatorComp, false);
+        if (primary2DAxisClickInputField != null) primary2DAxisClickInputField.SetValue(xrSimulatorComp, false);
+        if (secondary2DAxisClickInputField != null) secondary2DAxisClickInputField.SetValue(xrSimulatorComp, false);
+
+        if (axis2DInputField != null) axis2DInputField.SetValue(xrSimulatorComp, Vector2.zero);
+        if (restingHandAxis2DInputField != null) restingHandAxis2DInputField.SetValue(xrSimulatorComp, Vector2.zero);
+        if (manipulatedRestingHandAxis2DField != null) manipulatedRestingHandAxis2DField.SetValue(xrSimulatorComp, false);
+
+        if (kbXTranslateInputField != null) kbXTranslateInputField.SetValue(xrSimulatorComp, 0f);
+        if (kbYTranslateInputField != null) kbYTranslateInputField.SetValue(xrSimulatorComp, 0f);
+        if (kbZTranslateInputField != null) kbZTranslateInputField.SetValue(xrSimulatorComp, 0f);
+
+        // Also zero out any stuck thumbstick axes or buttons in the live simulated controller structs
+        if (leftCtrlStateField != null && rightCtrlStateField != null)
+        {
+            object curLeft = leftCtrlStateField.GetValue(xrSimulatorComp);
+            object curRight = rightCtrlStateField.GetValue(xrSimulatorComp);
+            if (curLeft is XRSimulatedControllerState ls && curRight is XRSimulatedControllerState rs)
+            {
+                ls.primary2DAxis = Vector2.zero;
+                ls.secondary2DAxis = Vector2.zero;
+                ls.buttons = 0;
+                ls.trigger = 0f;
+                ls.grip = 0f;
+
+                rs.primary2DAxis = Vector2.zero;
+                rs.secondary2DAxis = Vector2.zero;
+                rs.buttons = 0;
+                rs.trigger = 0f;
+                rs.grip = 0f;
+
+                leftCtrlStateField.SetValue(xrSimulatorComp, ls);
+                rightCtrlStateField.SetValue(xrSimulatorComp, rs);
+
+                if (xrLifecycleComp != null && applyCtrlStateMethod != null)
+                {
+                    applyCtrlStateMethod.Invoke(xrLifecycleComp, new object[] { ls, rs });
+                }
+            }
+        }
     }
 
     private void ResetXRSimulatorAndPlayerToSpawn()
     {
         if (xrSimulatorComp != null)
         {
-            // Clear any held simulated button inputs so the simulator does not re-apply
-            // grip/trigger on the next frame after teleporting back to spawn.
+            // Clear all held simulated buttons, thumbstick 2D axes, and keyboard translation inputs
             ClearXRSimulatorHeldButtons();
 
-            if (hmdStateField != null && initialHmdState != null)
-                hmdStateField.SetValue(xrSimulatorComp, initialHmdState);
-            if (leftCtrlStateField != null && initialLeftCtrlState != null)
-                leftCtrlStateField.SetValue(xrSimulatorComp, initialLeftCtrlState);
-            if (rightCtrlStateField != null && initialRightCtrlState != null)
-                rightCtrlStateField.SetValue(xrSimulatorComp, initialRightCtrlState);
+            object hmdToApply = initialHmdState;
+            if (hmdToApply is XRSimulatedHMDState hmdStruct)
+            {
+                // Workaround for TrackedPoseDriver bug (XRDeviceSimulator.cs:2118): exact Vector3.zero
+                // triggers Canceled instead of Performed and fails to update Main Camera localPosition.
+                if (hmdStruct.centerEyePosition.sqrMagnitude < 1e-12f)
+                {
+                    hmdStruct.centerEyePosition = new Vector3(1e-5f, 1e-5f, 1e-5f);
+                }
+                hmdStruct.devicePosition = hmdStruct.centerEyePosition;
+                hmdToApply = hmdStruct;
+            }
+
+            object leftToApply = initialLeftCtrlState;
+            if (leftToApply is XRSimulatedControllerState leftStruct)
+            {
+                leftStruct.primary2DAxis = Vector2.zero;
+                leftStruct.secondary2DAxis = Vector2.zero;
+                leftStruct.buttons = 0;
+                leftStruct.trigger = 0f;
+                leftStruct.grip = 0f;
+                leftToApply = leftStruct;
+            }
+
+            object rightToApply = initialRightCtrlState;
+            if (rightToApply is XRSimulatedControllerState rightStruct)
+            {
+                rightStruct.primary2DAxis = Vector2.zero;
+                rightStruct.secondary2DAxis = Vector2.zero;
+                rightStruct.buttons = 0;
+                rightStruct.trigger = 0f;
+                rightStruct.grip = 0f;
+                rightToApply = rightStruct;
+            }
+
+            if (hmdStateField != null && hmdToApply != null)
+                hmdStateField.SetValue(xrSimulatorComp, hmdToApply);
+            if (leftCtrlStateField != null && leftToApply != null)
+                leftCtrlStateField.SetValue(xrSimulatorComp, leftToApply);
+            if (rightCtrlStateField != null && rightToApply != null)
+                rightCtrlStateField.SetValue(xrSimulatorComp, rightToApply);
+            if (leftHandStateField != null && initialLeftHandState != null)
+                leftHandStateField.SetValue(xrSimulatorComp, initialLeftHandState);
+            if (rightHandStateField != null && initialRightHandState != null)
+                rightHandStateField.SetValue(xrSimulatorComp, initialRightHandState);
 
             if (centerEyeEulerField != null)
                 centerEyeEulerField.SetValue(xrSimulatorComp, initialCenterEyeEuler);
@@ -1023,21 +1231,42 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
 
             if (xrLifecycleComp != null)
             {
-                if (applyHmdStateMethod != null && initialHmdState != null)
+                if (applyHandStateMethod != null && initialLeftHandState != null && initialRightHandState != null)
                 {
-                    applyHmdStateMethod.Invoke(xrLifecycleComp, new object[] { initialHmdState });
+                    applyHandStateMethod.Invoke(xrLifecycleComp, new object[] { initialLeftHandState, initialRightHandState });
                 }
-                if (applyCtrlStateMethod != null && initialLeftCtrlState != null && initialRightCtrlState != null)
+                if (applyHmdStateMethod != null && hmdToApply != null)
                 {
-                    applyCtrlStateMethod.Invoke(xrLifecycleComp, new object[] { initialLeftCtrlState, initialRightCtrlState });
+                    applyHmdStateMethod.Invoke(xrLifecycleComp, new object[] { hmdToApply });
+                }
+                if (applyCtrlStateMethod != null && leftToApply != null && rightToApply != null)
+                {
+                    applyCtrlStateMethod.Invoke(xrLifecycleComp, new object[] { leftToApply, rightToApply });
                 }
             }
         }
 
         if (xrOriginTransform != null)
         {
+            if (ccGuard == null)
+            {
+                ccGuard = xrOriginTransform.GetComponent<XRCharacterControllerGuard>();
+                if (ccGuard == null && Application.isPlaying)
+                {
+                    ccGuard = xrOriginTransform.gameObject.AddComponent<XRCharacterControllerGuard>();
+                }
+            }
+
+            if (ccGuard != null)
+            {
+                ccGuard.ClearPendingBodyTransformations();
+            }
+
             CharacterController cc = xrOriginTransform.GetComponent<CharacterController>();
-            if (cc != null) cc.enabled = false;
+            if (cc != null)
+            {
+                cc.enabled = false;
+            }
 
             xrOriginTransform.SetPositionAndRotation(initialPlayerPos, initialPlayerRot);
 
@@ -1068,8 +1297,26 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
                 playerCamera.transform.localRotation = initialCameraLocalRot;
             }
 
-            if (cc != null) cc.enabled = true;
+            if (cc != null)
+            {
+                // CRITICAL: Restore valid PhysX capsule dimensions (height + 2*radius > stepOffset)
+                // BEFORE setting cc.enabled = true, otherwise PhysX fails CreateController() and
+                // permanently throws "CharacterController.Move called on inactive controller".
+                cc.radius = 0.12f;
+                if (cc.skinWidth > 0.05f) cc.skinWidth = 0.04f;
+                if (cc.stepOffset > 0.30f) cc.stepOffset = 0.25f;
+
+                float physxMinHeight = Mathf.Max(0.65f, cc.stepOffset + cc.radius * 2f + 0.05f);
+                float restoredHeight = Mathf.Max(physxMinHeight, initialCharacterControllerHeight);
+                cc.height = restoredHeight;
+                cc.center = new Vector3(0f, restoredHeight * 0.5f + cc.skinWidth, 0f);
+                cc.enabled = true;
+            }
+
             Physics.SyncTransforms();
+
+            // Re-enabling the CharacterController clears Physics.IgnoreCollision pairs: keep fires walk-through.
+            ExtinguishableFire.RefreshAllPassThroughCollisions();
         }
     }
 
@@ -1236,6 +1483,12 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
             return;
         }
 
+        if (isGameOver || isVictory || isIntroActive)
+        {
+            CurrentFireBurnIntensity = 0f;
+            IsStandingInFlames = false;
+        }
+
         if (isGameOver)
         {
             UpdateBlackoutEyesEffect();
@@ -1283,20 +1536,16 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
             elapsedEvacuationTime += Time.deltaTime;
         }
 
-        // 5. Dynamically drain or recover oxygen/life
-        if (fireRatio > 0.001f && isPlayerInSmokeZone)
+        // 5. Fire burn damage: standing on the flames or too close to them (independent from the smoke).
+        float burnDrain = EvaluateFireBurnDrain();
+
+        // 6. Dynamically drain or recover oxygen/life. Smoke and fire burn ADD together.
+        bool smokeDraining = fireRatio > 0.001f && isPlayerInSmokeZone;
+        if (smokeDraining || burnDrain > 0f)
         {
-            float dynamicMultiplier = Mathf.Lerp(0.35f, 1.0f, fireRatio);
+            float smokeDrain = smokeDraining ? baseDrainRate * Mathf.Lerp(0.35f, 1.0f, fireRatio) : 0f;
 
-            // Standing right next to the flames burns extra life on top of the smoke.
-            float heat = playerCamera != null ? ExtinguishableFire.GetHeatIntensityAt(playerCamera.transform.position) : 0f;
-            if (heat > 0.05f && Time.time >= nextHeatWarningTime)
-            {
-                nextHeatWarningTime = Time.time + 4f;
-                ShowHudNotification("¡DEMASIADO CALOR! ALÉJATE DE LAS LLAMAS", false, 2.2f);
-            }
-
-            currentOxygen -= (baseDrainRate * dynamicMultiplier + heatDrainRate * heat) * Time.deltaTime;
+            currentOxygen -= (smokeDrain + burnDrain) * Time.deltaTime;
             if (currentOxygen <= 0f)
             {
                 currentOxygen = 0f;
@@ -1319,6 +1568,50 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
         UpdateBlackoutEyesEffect();
         UpdateIndoorDarknessAndSmokeFog(false);
         UpdateHudNotificationToast(Time.deltaTime);
+    }
+
+    /// <summary>
+    /// Computes the life units per second the fire is burning right now and shows a warning toast.
+    /// Standing ON the flames: fireDirectBurnDrainRate. Too close: up to fireProximityDrainRate (smooth falloff).
+    /// </summary>
+    private float EvaluateFireBurnDrain()
+    {
+        if (playerCamera == null)
+        {
+            CurrentFireBurnIntensity = 0f;
+            IsStandingInFlames = false;
+            return 0f;
+        }
+
+        Vector3 headPos = playerCamera.transform.position;
+        Vector3 feetPos = xrOriginTransform != null
+            ? new Vector3(headPos.x, xrOriginTransform.position.y, headPos.z)
+            : headPos - Vector3.up * 1.36f;
+
+        float intensity = ExtinguishableFire.EvaluatePlayerFireBurn(feetPos, headPos, out bool inFlames);
+        CurrentFireBurnIntensity = intensity;
+        IsStandingInFlames = inFlames;
+
+        if (intensity <= 0.001f)
+        {
+            return 0f;
+        }
+
+        if (Time.time >= nextHeatWarningTime)
+        {
+            if (inFlames)
+            {
+                nextHeatWarningTime = Time.time + 3f;
+                ShowHudNotification("¡ESTÁS ENCIMA DEL FUEGO! SAL DE LAS LLAMAS", false, 2.2f);
+            }
+            else if (intensity > 0.25f)
+            {
+                nextHeatWarningTime = Time.time + 4f;
+                ShowHudNotification("¡DEMASIADO CERCA DEL FUEGO! EL CALOR TE QUITA VIDA", false, 2.2f);
+            }
+        }
+
+        return inFlames ? fireDirectBurnDrainRate * intensity : fireProximityDrainRate * intensity;
     }
 
     private void LateUpdate()
@@ -1517,6 +1810,9 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
         currentOxygen = 0f;
         isGameOver = true;
         isEvacuationTimerRunning = false;
+        SetPlayerMovementProvidersEnabled(false);
+        if (ccGuard != null) ccGuard.ClearPendingBodyTransformations();
+        ClearXRSimulatorHeldButtons();
         if (coughAudioSource != null && coughAudioSource.isPlaying)
         {
             coughAudioSource.Stop();
@@ -1554,6 +1850,9 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
         isVictory = true;
         hasEvacuatedOutside = true;
         isEvacuationTimerRunning = false;
+        SetPlayerMovementProvidersEnabled(false);
+        if (ccGuard != null) ccGuard.ClearPendingBodyTransformations();
+        ClearXRSimulatorHeldButtons();
 
         if (coughAudioSource != null && coughAudioSource.isPlaying)
         {
@@ -1645,22 +1944,19 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
             smokeDetectorAlarm.RestartAlarm();
         }
 
-        if (officeFires == null || officeFires.Length < ExtinguishableFire.RegisteredFires.Count)
+        ExtinguishableFire.ResetAllFires();
+        var regFires = ExtinguishableFire.RegisteredFires;
+        if (regFires != null && regFires.Count > 0)
+        {
+            officeFires = new ExtinguishableFire[regFires.Count];
+            for (int i = 0; i < regFires.Count; i++)
+            {
+                officeFires[i] = regFires[i];
+            }
+        }
+        else
         {
             officeFires = Object.FindObjectsByType<ExtinguishableFire>(FindObjectsInactive.Include);
-        }
-
-        ExtinguishableFire.ResetAllFires();
-        if (officeFires != null)
-        {
-            foreach (var fire in officeFires)
-            {
-                if (fire != null)
-                {
-                    fire.gameObject.SetActive(true);
-                    fire.ResetFire();
-                }
-            }
         }
 
         smokeStoppedAfterExtinction = false;
@@ -1716,6 +2012,7 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
         {
             isIntroActive = false;
             SetIntroBriefingVisible(false, 0);
+            SetPlayerMovementProvidersEnabled(true);
         }
 
         if (Application.isPlaying && isActiveAndEnabled)
@@ -3108,7 +3405,15 @@ public class PlayerSmokeHealthHUD : MonoBehaviour
 
         if (borderImage != null)
         {
-            borderImage.color = new Color(activeColor.r, activeColor.g, activeColor.b, 0.95f);
+            Color border = new Color(activeColor.r, activeColor.g, activeColor.b, 0.95f);
+            if (Application.isPlaying && CurrentFireBurnIntensity > 0.05f)
+            {
+                // The life bar border glows / flickers orange-red while the fire is burning the player.
+                float flicker = 0.65f + 0.35f * Mathf.PerlinNoise(Time.time * 9f, 0.37f);
+                float k = Mathf.Clamp01(CurrentFireBurnIntensity * 1.4f) * flicker;
+                border = Color.Lerp(border, new Color(1f, 0.35f, 0.05f, 0.98f), k);
+            }
+            borderImage.color = border;
         }
 
         if (oxygenStatusText != null)

@@ -189,6 +189,9 @@ public class ExtinguisherController : MonoBehaviour
     private PlayerSmokeHealthHUD cachedPlayerHud;
     private Camera cachedMainCamera;
     private bool environmentCollisionsIgnored = false;
+    private Collider[] solidBodyColliders;
+    private CharacterController playerCharacterController;
+    private bool ignoringPlayerCharacterCollision = false;
     private int lastDisplayedChemicalPct = -1;
     private int lastDisplayedChemicalState = -1;
     private const float MaxNozzleLiftWaitSeconds = 0.12f;
@@ -445,6 +448,70 @@ public class ExtinguisherController : MonoBehaviour
         }
     }
 
+    private void EnsureSolidBodyCollidersCached()
+    {
+        if (solidBodyColliders != null && solidBodyColliders.Length > 0)
+        {
+            return;
+        }
+
+        List<Collider> list = new List<Collider>();
+        foreach (var col in GetComponentsInChildren<Collider>(true))
+        {
+            if (col != null && !col.isTrigger && col != floorGrabAssistCollider)
+            {
+                list.Add(col);
+            }
+        }
+        solidBodyColliders = list.ToArray();
+    }
+
+    private void SetIgnorePlayerCharacterCollision(bool ignore)
+    {
+        EnsureSolidBodyCollidersCached();
+        if (playerCharacterController == null)
+        {
+            playerCharacterController = Object.FindAnyObjectByType<CharacterController>();
+        }
+
+        if (playerCharacterController == null || solidBodyColliders == null)
+        {
+            return;
+        }
+
+        for (int i = 0; i < solidBodyColliders.Length; i++)
+        {
+            if (solidBodyColliders[i] != null)
+            {
+                Physics.IgnoreCollision(solidBodyColliders[i], playerCharacterController, ignore);
+            }
+        }
+        ignoringPlayerCharacterCollision = ignore;
+    }
+
+    private void TryRestorePlayerCharacterCollisionWhenClear()
+    {
+        if (playerCharacterController == null || solidBodyColliders == null)
+        {
+            ignoringPlayerCharacterCollision = false;
+            return;
+        }
+
+        Bounds playerBounds = playerCharacterController.bounds;
+        playerBounds.Expand(0.15f);
+
+        for (int i = 0; i < solidBodyColliders.Length; i++)
+        {
+            Collider col = solidBodyColliders[i];
+            if (col != null && col.enabled && col.bounds.Intersects(playerBounds))
+            {
+                return;
+            }
+        }
+
+        SetIgnorePlayerCharacterCollision(false);
+    }
+
     private void OnEnable()
     {
         if (Application.isPlaying)
@@ -513,7 +580,16 @@ public class ExtinguisherController : MonoBehaviour
         if (isHeld)
         {
             isSeatedOnWallBracket = false;
+            if (!ignoringPlayerCharacterCollision)
+            {
+                SetIgnorePlayerCharacterCollision(true);
+            }
             return;
+        }
+
+        if (ignoringPlayerCharacterCollision)
+        {
+            TryRestorePlayerCharacterCollisionWhenClear();
         }
 
         // Keep the extinguisher stably seated on its initial wall bracket until the player grabs it
@@ -1283,6 +1359,12 @@ public class ExtinguisherController : MonoBehaviour
         transform.localScale = initialLocalScale;
         isSeatedOnWallBracket = true;
 
+        // Re-apply IgnoreCollision on floorGrabAssistCollider in case the player's CharacterController
+        // was disabled and re-enabled during Retry (which resets PhysX collision ignore pairs).
+        environmentCollisionsIgnored = false;
+        IgnoreFloorGrabAssistEnvironmentCollisions();
+        SetIgnorePlayerCharacterCollision(false);
+
         if (cachedRigidbody == null)
         {
             cachedRigidbody = GetComponent<Rigidbody>();
@@ -1349,6 +1431,7 @@ public class ExtinguisherController : MonoBehaviour
 
         isSeatedOnWallBracket = false;
         SetFloorGrabAssistActive(false);
+        SetIgnorePlayerCharacterCollision(true);
         StartGrabFeedbackParticles();
         UpdateHudVisuals();
         UpdateHudVisibility();

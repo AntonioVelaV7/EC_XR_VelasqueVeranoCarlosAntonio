@@ -50,6 +50,12 @@ public class EvacuationDebrisItem : MonoBehaviour
     private readonly List<Collider> temporarilyIgnoredSiblingColliders = new List<Collider>();
 
     private static readonly List<EvacuationDebrisItem> AllDebrisItems = new List<EvacuationDebrisItem>();
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void PruneNullDebrisOnLoad()
+    {
+        AllDebrisItems.RemoveAll(d => d == null);
+    }
     private static readonly FieldInfo WasKinematicField = typeof(XRGrabInteractable).GetField("m_WasKinematic", BindingFlags.Instance | BindingFlags.NonPublic);
     private static readonly FieldInfo UsedGravityField = typeof(XRGrabInteractable).GetField("m_UsedGravity", BindingFlags.Instance | BindingFlags.NonPublic);
     private static readonly FieldInfo DetachInLateUpdateField = typeof(XRGrabInteractable).GetField("m_DetachInLateUpdate", BindingFlags.Instance | BindingFlags.NonPublic);

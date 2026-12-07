@@ -49,6 +49,16 @@ public class EvacuationNPCGroupManager : MonoBehaviour
 
     public static EvacuationNPCGroupManager Instance { get; private set; }
 
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStaticCachesOnLoad()
+    {
+        ObstacleColliderCache.Clear();
+        if (Instance == null)
+        {
+            Instance = null;
+        }
+    }
+
     public IReadOnlyList<EvacuationNPCController> NPCs => npcControllers;
 
     public bool IsGroupFollowingPlayer => isGroupFollowingPlayer;
