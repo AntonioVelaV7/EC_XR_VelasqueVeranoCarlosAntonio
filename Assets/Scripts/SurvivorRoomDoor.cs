@@ -66,6 +66,12 @@ public class SurvivorRoomDoor : MonoBehaviour
 
     private static readonly List<SurvivorRoomDoor> AllDoors = new List<SurvivorRoomDoor>();
 
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void PruneNullDoorsOnLoad()
+    {
+        AllDoors.RemoveAll(d => d == null);
+    }
+
     public static SurvivorRoomDoor ActiveDoor
     {
         get

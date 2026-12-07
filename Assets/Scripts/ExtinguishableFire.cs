@@ -81,6 +81,26 @@ public class ExtinguishableFire : MonoBehaviour
 
     private const float HeatRadius = 2.4f;
 
+    [Header("Player Burn & Proximity Damage")]
+    [Tooltip("Horizontal radius (m) of the flames at full size. Standing inside it = 'encima del fuego' (full burn).")]
+    [SerializeField]
+    private float directFlameRadius = 0.68f;
+
+    [Tooltip("Horizontal radius (m) where the heat starts hurting the player ('demasiado cerca').")]
+    [SerializeField]
+    private float heatProximityRadius = 2.0f;
+
+    [Tooltip("Height (m) the flames rise above the fire pivot (used to know if a desk fire reaches the player's body).")]
+    [SerializeField]
+    private float flameHeight = 1.3f;
+
+    [Header("Pass-Through")]
+    [Tooltip("If true the player (and held props) walk through the fire's solid particle-hit collider instead of bumping into it.")]
+    [SerializeField]
+    private bool playerCanPassThrough = true;
+
+    private Collider[] solidColliders;
+
     private float lastSprayTime = -999f;
     private float emissionQuality = 1f;
     private float smokeQuality = 1f;
@@ -91,6 +111,12 @@ public class ExtinguishableFire : MonoBehaviour
 
     private static readonly List<ExtinguishableFire> AllFires = new List<ExtinguishableFire>();
     public static IReadOnlyList<ExtinguishableFire> RegisteredFires => AllFires;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void PruneNullFiresOnLoad()
+    {
+        AllFires.RemoveAll(f => f == null);
+    }
 
     /// <summary>Raised after every fire has been reset (e.g. on Retry), so spread systems can restart their timers.</summary>
     public static event System.Action AllFiresReset;
@@ -247,6 +273,172 @@ public class ExtinguishableFire : MonoBehaviour
     private void Start()
     {
         UpdateNavObstacle(!isExtinguished);
+        ApplyPassThroughCollisions();
+    }
+
+    /// <summary>
+    /// Burn intensity felt by the player's body (0 = safe, 1 = standing inside full-size flames).
+    /// Uses horizontal (XZ) distance from the player's body axis to each burning fire plus a vertical overlap test
+    /// between the body segment [feet, head] and the flame column, so floor fires burn the legs and desk fires the torso.
+    /// </summary>
+    /// <param name="playerFeetPos">World position of the player's feet (XR Origin).</param>
+    /// <param name="playerHeadPos">World position of the player's head (Main Camera). Its XZ is used as body axis.</param>
+    /// <param name="isInsideFlames">True when the player is standing on / inside the flames of any fire.</param>
+    public static float EvaluatePlayerFireBurn(Vector3 playerFeetPos, Vector3 playerHeadPos, out bool isInsideFlames)
+    {
+        isInsideFlames = false;
+        float best = 0f;
+
+        float bodyMin = Mathf.Min(playerFeetPos.y, playerHeadPos.y) - 0.15f;
+        float bodyMax = Mathf.Max(playerFeetPos.y, playerHeadPos.y) + 0.15f;
+
+        for (int i = 0; i < AllFires.Count; i++)
+        {
+            ExtinguishableFire fire = AllFires[i];
+            if (fire == null || fire.isExtinguished || !fire.isActiveAndEnabled)
+            {
+                continue;
+            }
+
+            float power = fire.HealthRatio * fire.growthFactor;
+            if (power <= 0.01f)
+            {
+                continue;
+            }
+
+            Vector3 pivot = fire.transform.position;
+            Vector3 center = fire.fireCollider != null && fire.fireCollider.enabled ? fire.fireCollider.bounds.center : pivot;
+
+            // Vertical overlap between the player's body and the flame column.
+            float flameBottom = pivot.y - 0.35f;
+            float flameTop = pivot.y + fire.flameHeight * Mathf.Lerp(0.45f, 1f, power);
+            if (flameTop < bodyMin || flameBottom > bodyMax)
+            {
+                continue;
+            }
+
+            float dx = playerHeadPos.x - center.x;
+            float dz = playerHeadPos.z - center.z;
+            float horizDist = Mathf.Sqrt(dx * dx + dz * dz);
+
+            // The flames shrink while being extinguished (scale follows power), so the burn area shrinks too.
+            float directRadius = fire.directFlameRadius * Mathf.Lerp(0.55f, 1f, power);
+            float proximityRadius = Mathf.Max(directRadius + 0.1f, fire.heatProximityRadius);
+
+            float strength;
+            if (horizDist <= directRadius)
+            {
+                isInsideFlames = true;
+                strength = power;
+            }
+            else if (horizDist < proximityRadius)
+            {
+                float t = 1f - (horizDist - directRadius) / (proximityRadius - directRadius);
+                strength = Mathf.SmoothStep(0f, 0.85f, t) * power;
+            }
+            else
+            {
+                continue;
+            }
+
+            if (strength > best)
+            {
+                best = strength;
+            }
+        }
+
+        return Mathf.Clamp01(best);
+    }
+
+    /// <summary>
+    /// Re-applies pass-through on every burning fire. Call after the player's CharacterController is re-enabled
+    /// (PhysX forgets Physics.IgnoreCollision pairs whenever a collider is disabled/enabled).
+    /// </summary>
+    public static void RefreshAllPassThroughCollisions()
+    {
+        for (int i = 0; i < AllFires.Count; i++)
+        {
+            if (AllFires[i] != null)
+            {
+                AllFires[i].ApplyPassThroughCollisions();
+            }
+        }
+    }
+
+    /// <summary>
+    /// The fire keeps a solid (non-trigger) child collider so the extinguisher's foam particles can hit it
+    /// (ParticleSystem collisions ignore triggers). That solid box must not stop the player, so collisions between
+    /// it and the player's CharacterController / held props are ignored. Foam particles still collide normally.
+    /// </summary>
+    public void ApplyPassThroughCollisions()
+    {
+        if (!playerCanPassThrough || !Application.isPlaying)
+        {
+            return;
+        }
+
+        if (solidColliders == null || solidColliders.Length == 0)
+        {
+            Collider[] all = GetComponentsInChildren<Collider>(true);
+            var solids = new List<Collider>(all.Length);
+            foreach (Collider c in all)
+            {
+                if (c != null && !c.isTrigger)
+                {
+                    solids.Add(c);
+                }
+            }
+            solidColliders = solids.ToArray();
+        }
+
+        if (solidColliders.Length == 0)
+        {
+            return;
+        }
+
+        CharacterController[] controllers = FindObjectsByType<CharacterController>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+        foreach (CharacterController cc in controllers)
+        {
+            IgnoreWith(cc);
+        }
+
+        IgnoreWithAll(FindObjectsByType<ExtinguisherController>(FindObjectsInactive.Include, FindObjectsSortMode.None));
+        IgnoreWithAll(FindObjectsByType<EvacuationDebrisItem>(FindObjectsInactive.Include, FindObjectsSortMode.None));
+    }
+
+    private void IgnoreWithAll<T>(T[] owners) where T : Component
+    {
+        foreach (T owner in owners)
+        {
+            if (owner == null)
+            {
+                continue;
+            }
+
+            foreach (Collider c in owner.GetComponentsInChildren<Collider>(true))
+            {
+                if (c != null && !c.isTrigger)
+                {
+                    IgnoreWith(c);
+                }
+            }
+        }
+    }
+
+    private void IgnoreWith(Collider other)
+    {
+        if (other == null)
+        {
+            return;
+        }
+
+        foreach (Collider solid in solidColliders)
+        {
+            if (solid != null && solid != other)
+            {
+                Physics.IgnoreCollision(solid, other, true);
+            }
+        }
     }
 
     private void OnDestroy()
@@ -618,11 +810,6 @@ public class ExtinguishableFire : MonoBehaviour
             return true;
         }
 
-        if (obj.CompareTag("Player"))
-        {
-            return true;
-        }
-
         string lowerName = obj.name.ToLowerInvariant();
         if (lowerName.Contains("smoke") || lowerName.Contains("nozzle") || lowerName.Contains("extinguisher"))
         {
@@ -706,6 +893,9 @@ public class ExtinguishableFire : MonoBehaviour
         }
 
         UpdateNavObstacle(true);
+
+        // Colliders were re-enabled: PhysX forgot the ignore pairs, so restore the pass-through.
+        ApplyPassThroughCollisions();
     }
 
     /// <summary>

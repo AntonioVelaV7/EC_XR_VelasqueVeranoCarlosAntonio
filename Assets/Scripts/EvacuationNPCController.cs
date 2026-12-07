@@ -118,6 +118,12 @@ public class EvacuationNPCController : MonoBehaviour
     }
 
     private static readonly List<EvacuationNPCController> AllNPCs = new List<EvacuationNPCController>();
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void PruneNullNPCsOnLoad()
+    {
+        AllNPCs.RemoveAll(n => n == null);
+    }
     private static readonly RaycastHit[] SharedRayHits = new RaycastHit[32];
     private static readonly float[] SlideFallbackAngles = new float[] { 28f, -28f, 55f, -55f, 82f, -82f, 110f, -110f };
     private static readonly float[] SteerCandidateAngles = new float[] { 28f, -28f, 55f, -55f, 85f, -85f };
